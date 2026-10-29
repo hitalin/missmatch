@@ -388,7 +388,6 @@ import PeopleSettings from './PeopleSettings.svelte';
 	<PeopleSettings
 		me={status.me}
 		count={status.count}
-		canFollow={status.canFollow}
 		filters={peopleStore.filters}
 		onfilters={(f: DeckFilters) => peopleStore.setFilters(f)}
 		onpatch={patchMe}

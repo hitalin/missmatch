@@ -1,7 +1,6 @@
 <script lang="ts">
 	import Icon from '$lib/components/Icon.svelte';
 	import {
-		ESTIMATE_TTL_MS,
 		MAX_CHIPS,
 		type Member,
 		TRAIT_LABELS,
@@ -12,11 +11,11 @@
 	import { GENRE_LABELS, GENRES, type Genre } from '$lib/types';
 
 	// 人モードの「あなた」タブ。サーバー探しの Settings と同じ骨組み（見出し行 + 3 列のパネル）で、
-	// 参加の状態・話したいこと・投稿のしかたの帯・カードに出すもの・探す側の条件・権限を 1 画面に収める。選択は 1 タップで決まる
+	// 話したいこと・投稿のしかたの帯・カードに出すもの・探す側の条件を 1 画面に収める。選択は 1 タップで決まる。
+	// 説明だけの項目（読み取りの時期・権限の有無など）は置かない
 	let {
 		me,
 		count,
-		canFollow,
 		filters,
 		onfilters,
 		onpatch,
@@ -24,7 +23,6 @@
 	}: {
 		me: Member;
 		count: number; // いまカードに出ている参加者の数（自分を含む）
-		canFollow: boolean;
 		filters: DeckFilters; // 探す側の条件（この端末だけ）
 		onfilters: (f: DeckFilters) => void;
 		onpatch: (patch: { chips?: Genre[]; profileOnly?: boolean; hiddenTraits?: Trait[] }) => void;
@@ -32,7 +30,6 @@
 	} = $props();
 
 	const ESTIMATED_MIN = 0.5; // ノートからの推定で「よく話す」と見なす確率
-	const date = (t: number) => new Date(t).toLocaleDateString('ja-JP');
 	const full = $derived(me.chips.length >= MAX_CHIPS);
 	// 本人が選ばなかったときに使う、ノートからの推定（確率の高い順に 3 つ）
 	const estimated = $derived(
@@ -42,7 +39,6 @@
 					.slice(0, MAX_CHIPS)
 			: []
 	);
-	const nextRead = $derived(me.estimate ? me.estimate.at + ESTIMATE_TTL_MS : null);
 	// 投稿のしかた・Misskey の帯: 推定と事実から出るものを並べ、本人は出す/出さないだけ選ぶ（偽れないので事実として信用できる）
 	const traits = $derived(traitsOf(me, Date.now()));
 	const hiddenTraits = $derived(new Set(me.hiddenTraits ?? []));
@@ -70,47 +66,18 @@
 		</p>
 		<button class="btn secondary leave" onclick={onleave}>やめる（記録を消す）</button>
 	</header>
-
-	<div class="col">
-		<div class="panel block">
-			<h2>参加しています</h2>
-			<div class="who">
-				<img class="avatar" src="https://{me.host}/avatar/@{encodeURIComponent(me.username)}" alt="" width="48" height="48" referrerpolicy="no-referrer" />
-				<div class="names">
-					<b>{me.name}</b>
-					<small>@{me.username}<span class="host">@{me.host}</span></small>
-				</div>
-				<a class="chip ghost" href="https://{me.host}/@{me.username}" target="_blank" rel="noopener"><Icon name="external" size={13} /> Misskey で開く</a>
-			</div>
-			{#if me.hidden}
-				<p class="warn">
-					{me.hidden.kind === 'report' ? '通報を確認しているあいだ、カードに出していません。' : '内容の確認が必要なため、カードに出していません。'}
-					{#each me.hidden.noteIds as id (id)}<a href={noteUrl(id)} target="_blank" rel="noopener">該当ノート</a> {/each}
-				</p>
-			{/if}
-			{#if me.warning}
-				<p class="warn">
-					恋人・出会いを求めているように読めるノートが 1 件あります。消すと次の読み直しで警告が消えます。
-					{#each me.warning.noteIds as id (id)}<a href={noteUrl(id)} target="_blank" rel="noopener">該当ノート</a> {/each}
-				</p>
-			{/if}
-			<dl class="facts">
-				<dt>参加した日</dt><dd>{date(me.joinedAt)}</dd>
-				<dt>いまの参加者</dt><dd>{count} 人</dd>
-			</dl>
-		</div>
-		<div class="panel block">
-			<h2>読み取り <span class="muted small">7 日おきに読み直します</span></h2>
-			<dl class="facts">
-				<dt>読んだノート</dt>
-				<dd>{#if me.estimate}{me.estimate.sampleCount} 件（{date(me.estimate.at)}）{:else}まだ読めていません{/if}</dd>
-				<dt>次の読み直し</dt>
-				<dd>{#if nextRead}{date(nextRead)} ごろ{:else}ノートが増えてから{/if}</dd>
-				<dt>共通のフォロー先</dt>
-				<dd>{#if me.followingPublic}計算します{:else}フォロー一覧が公開でないため計算しません{/if}</dd>
-			</dl>
-		</div>
-	</div>
+	{#if me.hidden}
+		<p class="warn">
+			{me.hidden.kind === 'report' ? '通報を確認しているあいだ、カードに出していません。' : '内容の確認が必要なため、カードに出していません。'}
+			{#each me.hidden.noteIds as id (id)}<a href={noteUrl(id)} target="_blank" rel="noopener">該当ノート</a> {/each}
+		</p>
+	{/if}
+	{#if me.warning}
+		<p class="warn">
+			恋人・出会いを求めているように読めるノートが 1 件あります。消すと次の読み直しで警告が消えます。
+			{#each me.warning.noteIds as id (id)}<a href={noteUrl(id)} target="_blank" rel="noopener">該当ノート</a> {/each}
+		</p>
+	{/if}
 
 	<div class="col">
 		<div class="panel block">
@@ -135,11 +102,12 @@
 				<p class="help">ノートからの推定: {estimated.map((g) => GENRE_LABELS[g]).join('・')}</p>
 			{/if}
 		</div>
-		<div class="panel block">
-			<h2>投稿のしかた・Misskey の帯 <span class="muted small">ノートと Misskey の事実から。出すものだけ選ぶ</span></h2>
-			{#if traits.length === 0}
-				<p class="help">まだ帯はありません。ノートを 10 件以上読めると、返信の多さ・夜型・投稿量・画像・リノートの傾向が出ます。</p>
-			{:else}
+	</div>
+
+	<div class="col">
+		{#if traits.length > 0}
+			<div class="panel block">
+				<h2>投稿のしかた・Misskey の帯 <span class="muted small">出すものだけ選ぶ</span></h2>
 				<ul class="chips">
 					{#each traits as t (t)}
 						{@const on = !hiddenTraits.has(t)}
@@ -150,31 +118,26 @@
 						</li>
 					{/each}
 				</ul>
-				<p class="help">自己申告ではなく、読んだノートと Misskey の設定から決まります。外しても並びは変わりません。</p>
-			{/if}
-		</div>
-	</div>
-
-	<div class="col">
+			</div>
+		{/if}
 		<div class="panel block">
 			<h2>カードに出すもの</h2>
 			<div class="seg seg2" role="radiogroup" aria-label="カードに出すもの">
 				<button role="radio" aria-checked={!me.profileOnly} class:on={!me.profileOnly} onclick={() => me.profileOnly && onpatch({ profileOnly: false })}>プロフィールとノート</button>
 				<button role="radio" aria-checked={me.profileOnly} class:on={me.profileOnly} onclick={() => !me.profileOnly && onpatch({ profileOnly: true })}>プロフィールだけ</button>
 			</div>
-			{#if me.profileOnly}
-				<p class="help">アバター・名前・bio・プロフィール欄・固定ノートだけを出します。</p>
-			{:else if me.noteIds.length > 0}
+			{#if !me.profileOnly && me.noteIds.length > 0}
 				<p class="help">
 					反応の多い {me.noteIds.length} 件を出します:
 					{#each me.noteIds as id, i (id)}<a href={noteUrl(id)} target="_blank" rel="noopener">ノート {i + 1}</a>{i < me.noteIds.length - 1 ? ' · ' : ''}{/each}
 				</p>
-			{:else}
-				<p class="help">出せる公開ノートがまだありません。増えると反応の多い 3 件を出します。</p>
 			{/if}
 		</div>
+	</div>
+
+	<div class="col">
 		<div class="panel block">
-			<h2>出す人 <span class="muted small">この端末だけ。カードを集め直します</span></h2>
+			<h2>出す人 <span class="muted small">この端末だけ</span></h2>
 			<div class="field">
 				<span class="label">サーバー</span>
 				<div class="seg seg3" role="radiogroup" aria-label="サーバー">
@@ -203,14 +166,6 @@
 				<li><button class="chip" class:on={filters.locked} aria-pressed={filters.locked} onclick={() => setFilter('locked', !filters.locked)}>{#if filters.locked}<Icon name="check" size={13} />{/if}承認制のアカウントも出す</button></li>
 				<li><button class="chip" class:on={filters.bots} aria-pressed={filters.bots} onclick={() => setFilter('bots', !filters.bots)}>{#if filters.bots}<Icon name="check" size={13} />{/if}bot も出す</button></li>
 			</ul>
-		</div>
-		<div class="panel block">
-			<h2>フォローの権限 <span class="muted small">{canFollow ? 'あり' : '無し'}</span></h2>
-			{#if canFollow}
-				<p class="help">「フォローする」で Misskey のフォローができます。<a href="https://{me.host}/settings/api" target="_blank" rel="noopener">Misskey の設定 &gt; API</a> からいつでも失効できます。</p>
-			{:else}
-				<p class="help">いいねだけならこのままで使えます。最初の「フォローする」のときに Misskey で確認します。</p>
-			{/if}
 		</div>
 	</div>
 </section>
@@ -273,6 +228,7 @@
 	}
 	.warn {
 		margin: 0;
+		grid-column: 1 / -1;
 		padding: 10px 14px;
 		border-radius: var(--radius);
 		background: var(--nope-soft);
@@ -280,62 +236,6 @@
 		line-height: 1.55;
 		color: var(--nope);
 		font-weight: 700;
-	}
-	/* 本人の行（サイドバーのアカウント行と同じ形。host を省略しない） */
-	.who {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-	}
-	.avatar {
-		width: 48px;
-		height: 48px;
-		border-radius: 50%;
-		object-fit: cover;
-		flex-shrink: 0;
-	}
-	.names {
-		flex: 1;
-		min-width: 0;
-		display: flex;
-		flex-direction: column;
-		line-height: 1.25;
-	}
-	.names b {
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
-	}
-	.names small {
-		color: var(--fg-muted);
-		font-size: 0.78rem;
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
-	}
-	.host {
-		opacity: 0.6;
-	}
-	.who .chip {
-		text-decoration: none;
-		white-space: nowrap;
-	}
-	.facts {
-		margin: 0;
-		display: grid;
-		grid-template-columns: auto 1fr;
-		gap: 6px 14px;
-		font-size: 0.86rem;
-		line-height: 1.45;
-	}
-	.facts dt {
-		color: var(--fg-muted);
-		font-weight: 700;
-		font-size: 0.78rem;
-		white-space: nowrap;
-	}
-	.facts dd {
-		margin: 0;
 	}
 	.field {
 		display: flex;
