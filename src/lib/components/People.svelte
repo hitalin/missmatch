@@ -2,15 +2,16 @@
 	import { untrack } from 'svelte';
 	import type { AuthUser } from '$lib/auth';
 	import { MAX_INTENT_LENGTH } from '$lib/intent';
-	import { MAX_CHIPS, type Member } from '$lib/people';
+	import type { Member } from '$lib/people';
 	import type { Relation } from '$lib/people-deck';
 	import { peopleStore } from '$lib/people-store.svelte';
 	import type { Card } from '$lib/server/deck';
-	import { GENRE_LABELS, GENRES, type Genre } from '$lib/types';
+	import type { Genre } from '$lib/types';
 	import Discover from './Discover.svelte';
 	import Spinner from './Spinner.svelte';
 	import Icon from './Icon.svelte';
 	import PeopleLanding from './PeopleLanding.svelte';
+import PeopleSettings from './PeopleSettings.svelte';
 	import PersonCard from './PersonCard.svelte';
 	import PeopleGrid from './PeopleGrid.svelte';
 	import PersonDetails from './PersonDetails.svelte';
@@ -234,18 +235,23 @@
 		cards = [];
 		await loadStatus();
 	}
+	// 「あなた」の変更は先に画面へ反映し、保存に失敗したら戻す
 	async function patchMe(patch: { chips?: Genre[]; profileOnly?: boolean }) {
-		const res = await fetch('/api/people/me', {
-			method: 'PATCH',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(patch)
-		});
-		if (res.ok && status) status = { ...status, me: ((await res.json()) as { member: Member }).member };
-	}
-	function toggleChip(g: Genre) {
-		const chips = status?.me?.chips ?? [];
-		const next = chips.includes(g) ? chips.filter((c) => c !== g) : chips.length < MAX_CHIPS ? [...chips, g] : chips;
-		if (next !== chips) patchMe({ chips: next });
+		if (!status?.me) return;
+		const before = status.me;
+		status = { ...status, me: { ...before, ...patch } };
+		try {
+			const res = await fetch('/api/people/me', {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(patch)
+			});
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			const { member } = (await res.json()) as { member: Member };
+			if (status) status = { ...status, me: member };
+		} catch {
+			if (status) status = { ...status, me: before };
+		}
 	}
 
 	// 「フォローする」。権限が無ければ MiAuth で write:following を足して取り直す（step-up）
@@ -378,28 +384,7 @@
 {:else if tab === 'passed'}
 	<PeopleGrid people={peopleStore.passed} mode="passed" onremove={(a) => peopleStore.restore(a)} onfollow={follow} onunfollow={unfollow} onreport={reportCard} />
 {:else}
-	<section class="panel block">
-		<h2>参加しています</h2>
-		<p><img class="me" src={avatar(status.me.host, status.me.username)} alt="" width="40" height="40" referrerpolicy="no-referrer" /> <b>{status.me.name}</b> <span class="muted">@{status.me.username}@{status.me.host}</span></p>
-		{#if status.me.hidden}
-			<p class="warn">いまはカードに出ていません（{status.me.hidden.kind === 'report' ? '通報を確認中' : '内容の確認が必要'}）。{#each status.me.hidden.noteIds as id (id)}<a href="https://{status.me.host}/notes/{id}" target="_blank" rel="noopener">{id}</a> {/each}</p>
-		{/if}
-		{#if status.me.warning}
-			<p class="warn">恋人・出会いを求めているように読めるノートが 1 件あります。消すと次の確認で警告が消えます: {#each status.me.warning.noteIds as id (id)}<a href="https://{status.me.host}/notes/{id}" target="_blank" rel="noopener">{id}</a> {/each}</p>
-		{/if}
-		<div class="field">
-			<span class="label">話したいこと（{MAX_CHIPS} つまで。選ばなければノートから推定します）</span>
-			<ul class="chips">{#each GENRES as g (g)}<li><button class="chip" class:on={status.me.chips.includes(g)} aria-pressed={status.me.chips.includes(g)} onclick={() => toggleChip(g)}>{GENRE_LABELS[g]}</button></li>{/each}</ul>
-		</div>
-		<label class="check"><input type="checkbox" checked={status.me.profileOnly} onchange={(e) => patchMe({ profileOnly: (e.currentTarget as HTMLInputElement).checked })} /> カードにはプロフィールだけ出す（ノートは出さない）</label>
-		<dl class="facts">
-			<dt>読んだノート</dt><dd>{status.me.estimate?.sampleCount ?? 0} 件（{status.me.estimate ? new Date(status.me.estimate.at).toLocaleDateString('ja-JP') : '未'}）。7 日おきに読み直します</dd>
-			<dt>カードに出すノート</dt><dd>{status.me.profileOnly ? 'プロフィールだけ' : `反応の多い ${status.me.noteIds.length} 件`}</dd>
-			<dt>共通のフォロー先</dt><dd>{status.me.followingPublic ? '計算します' : 'フォロー一覧が公開でないため計算しません'}</dd>
-			<dt>フォローの権限</dt><dd>{status.canFollow ? 'あり（Misskey の設定 > API からいつでも失効できます）' : '無し（最初の「フォローする」で確認します）'}</dd>
-		</dl>
-		<button class="btn secondary" onclick={leave}>やめる（記録を消す）</button>
-	</section>
+	<PeopleSettings me={status.me} count={status.count} canFollow={status.canFollow} onpatch={patchMe} onleave={leave} />
 {/if}
 
 {#if newMatches.length > 0}
@@ -463,55 +448,6 @@
 		margin: 0;
 		font-size: 0.9rem;
 		line-height: 1.6;
-	}
-	.me {
-		border-radius: 50%;
-		vertical-align: middle;
-		object-fit: cover;
-	}
-	.check {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		font-size: 0.9rem;
-		font-weight: 700;
-	}
-	.field {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-	.label {
-		font-size: 0.74rem;
-		font-weight: 700;
-		color: var(--fg-muted);
-	}
-	.chips {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: flex;
-		flex-wrap: wrap;
-		gap: 8px;
-	}
-	.facts {
-		margin: 0;
-		display: grid;
-		grid-template-columns: auto 1fr;
-		gap: 4px 12px;
-		font-size: 0.86rem;
-	}
-	.facts dt {
-		color: var(--fg-muted);
-		font-weight: 700;
-	}
-	.facts dd {
-		margin: 0;
-	}
-	.warn {
-		color: var(--nope);
-		font-weight: 700;
-		word-break: break-all;
 	}
 	.small {
 		font-size: 0.78rem;
