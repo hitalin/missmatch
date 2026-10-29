@@ -3,8 +3,10 @@ import type { Member } from './people';
 import {
 	activityOf,
 	commonFollowing,
+	DEFAULT_FILTERS,
 	diversify,
 	matchesOf,
+	parseFilters,
 	pickDeck,
 	type Relation,
 	rankCandidates,
@@ -207,6 +209,69 @@ describe('rankCandidates', () => {
 			{ exclude: new Set(['l@x']) }
 		);
 		expect(ranked.map((r) => r.member.acct)).toEqual(['new@z']);
+	});
+	it('探す側の条件: サーバーの範囲・最近投稿した人だけ・承認制・bot で候補を絞る', () => {
+		const now = 100 * 24 * 60 * 60 * 1000;
+		const same = member({ acct: 's@x', userId: 's', host: 'x' });
+		const other = member({ acct: 'o@y', userId: 'o', host: 'y' });
+		const stale = member({ acct: 'st@y', userId: 'st', host: 'y' });
+		const locked = member({ acct: 'lk@y', userId: 'lk', host: 'y' });
+		const bot = member({ acct: 'bt@y', userId: 'bt', host: 'y', isBot: true });
+		const all = [same, other, stale, locked, bot];
+		const details = {
+			's@x': { updatedAt: now },
+			'o@y': { updatedAt: now - 2 * 24 * 60 * 60 * 1000 },
+			'st@y': { updatedAt: now - 40 * 24 * 60 * 60 * 1000 },
+			'lk@y': { updatedAt: now, isLocked: true },
+			'bt@y': { updatedAt: now }
+		};
+		const accts = (f: Partial<typeof DEFAULT_FILTERS>) =>
+			rankCandidates(me, all, {}, {}, { details, now, filters: { ...DEFAULT_FILTERS, ...f } })
+				.map((r) => r.member.acct)
+				.sort();
+		expect(accts({})).toEqual(['bt@y', 'lk@y', 'o@y', 's@x', 'st@y']);
+		expect(accts({ hosts: 'same' })).toEqual(['s@x']);
+		expect(accts({ hosts: 'other' })).toEqual(['bt@y', 'lk@y', 'o@y', 'st@y']);
+		expect(accts({ activeDays: 7 })).toEqual(['bt@y', 'lk@y', 'o@y', 's@x']);
+		expect(accts({ activeDays: 30, locked: false, bots: false })).toEqual(['o@y', 's@x']);
+	});
+	it('並びの優先: 参加したばかり / 最近投稿した人を、あなたをフォローしている人より前に出す', () => {
+		const now = 100 * 24 * 60 * 60 * 1000;
+		const newbie = member({ acct: 'nb@y', userId: 'nb', host: 'y', joinedAt: now });
+		const active = member({ acct: 'ac@y', userId: 'ac', host: 'y', joinedAt: 0 });
+		const fan = member({ acct: 'fan@y', userId: 'fan', host: 'y', joinedAt: 0 });
+		const details = {
+			'nb@y': { updatedAt: 0 },
+			'ac@y': { updatedAt: now },
+			'fan@y': { updatedAt: 0 }
+		};
+		const rels = { 'fan@y': rel({ isFollowed: true }) };
+		const first = (priority: (typeof DEFAULT_FILTERS)['priority']) =>
+			rankCandidates(
+				me,
+				[newbie, active, fan],
+				rels,
+				{},
+				{
+					details,
+					now,
+					filters: { ...DEFAULT_FILTERS, priority }
+				}
+			)[0].member.acct;
+		expect(first('recommended')).toBe('fan@y');
+		expect(first('fresh')).toBe('nb@y');
+		expect(first('active')).toBe('ac@y');
+	});
+	it('parseFilters: 壊れた値は初期値に戻す', () => {
+		expect(parseFilters(null)).toEqual(DEFAULT_FILTERS);
+		expect(
+			parseFilters({ hosts: 'same', activeDays: 7, locked: false, bots: 'x', priority: 'nope' })
+		).toEqual({
+			...DEFAULT_FILTERS,
+			hosts: 'same',
+			activeDays: 7,
+			locked: false
+		});
 	});
 	it('フォロー一覧が公開でない相手とは共通のフォロー先を計算しない', () => {
 		const priv = member({ acct: 'p@y', userId: 'p', host: 'y', followingPublic: false });

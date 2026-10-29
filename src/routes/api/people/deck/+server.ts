@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import { parseFilters } from '$lib/people-deck';
 import { buildDeck } from '$lib/server/deck';
 import { viewerFrom } from '$lib/server/people-routes';
 import type { RequestHandler } from './$types';
@@ -7,7 +8,13 @@ import type { RequestHandler } from './$types';
 export const POST: RequestHandler = async ({ request, cookies, platform }) => {
 	const v = await viewerFrom(cookies, platform);
 	if (v instanceof Response) return v;
-	let body: { exclude?: unknown; turns?: unknown; liked?: unknown; passed?: unknown };
+	let body: {
+		exclude?: unknown;
+		turns?: unknown;
+		liked?: unknown;
+		passed?: unknown;
+		filters?: unknown;
+	};
 	try {
 		body = (await request.json()) as typeof body;
 	} catch {
@@ -30,7 +37,8 @@ export const POST: RequestHandler = async ({ request, cookies, platform }) => {
 		return json(
 			await buildDeck(v.deps, v.viewer, exclude, turns, {
 				liked: accts(body.liked),
-				passed: accts(body.passed)
+				passed: accts(body.passed),
+				filters: parseFilters(body.filters)
 			})
 		);
 	} catch (e) {

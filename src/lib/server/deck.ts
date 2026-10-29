@@ -1,7 +1,14 @@
 import { runAffinity } from '$lib/intent';
-import { type HiddenKind, type Member, PEOPLE_EXAMPLES } from '$lib/people';
+import {
+	type HiddenKind,
+	type Member,
+	PEOPLE_EXAMPLES,
+	type Trait,
+	visibleTraits
+} from '$lib/people';
 import {
 	type Badges,
+	type DeckFilters,
 	type Detail,
 	matchesOf,
 	pickDeck,
@@ -48,7 +55,7 @@ export async function cardFor(
 		common: 0,
 		sameHost: m.host === viewer.member.host
 	};
-	return { card: toCard(m, d, badges), relation: relationOf(d) };
+	return { card: toCard(m, d, badges, (deps.now ?? Date.now)()), relation: relationOf(d) };
 }
 
 // 代表ノートは相手本人のトークンで相手のサーバーから読む
@@ -73,6 +80,7 @@ export interface Card {
 	noteIds: string[];
 	profileOnly: boolean;
 	isLocked: boolean;
+	traits: Trait[]; // 投稿のしかた・Misskey の事実の帯（本人が隠したものを除く）
 }
 
 const RESOLVE_TTL_SECONDS = 60 * 60 * 24 * 30;
@@ -162,7 +170,7 @@ async function fetchDetailed(
 	}
 	return out;
 }
-const toCard = (m: Member, d: Detailed, badges: Badges): Card => ({
+const toCard = (m: Member, d: Detailed, badges: Badges, now: number): Card => ({
 	acct: m.acct,
 	host: m.host,
 	username: m.username,
@@ -179,7 +187,8 @@ const toCard = (m: Member, d: Detailed, badges: Badges): Card => ({
 		.slice(0, 2),
 	noteIds: m.profileOnly ? [] : m.noteIds,
 	profileOnly: m.profileOnly,
-	isLocked: d.isLocked
+	isLocked: d.isLocked,
+	traits: visibleTraits(m, now)
 });
 const relationOf = (d: Detailed): Relation => ({
 	isFollowing: d.isFollowing,
@@ -246,7 +255,12 @@ export async function buildDeck(
 	viewer: Viewer,
 	exclude: Set<string>, // いいね・よくないね済み（ブラウザから）
 	turns: string[] = [], // 言葉で絞る（空なら並び順だけ）
-	options: { liked?: string[]; passed?: string[]; rand?: () => number } = {} // スワイプ学習の元（acct）
+	options: {
+		liked?: string[]; // スワイプ学習の元（acct）
+		passed?: string[];
+		filters?: DeckFilters; // 探す側の条件
+		rand?: () => number;
+	} = {}
 ): Promise<{ cards: Card[]; count: number; refused: boolean }> {
 	const me = viewer.member;
 	const all = (await listMembers(deps.kv)).filter((m) => !m.hidden);
@@ -281,11 +295,12 @@ export async function buildDeck(
 		details[m.acct] = {
 			followersCount: d.followersCount,
 			followingCount: d.followingCount,
-			updatedAt: d.updatedAt ? Date.parse(d.updatedAt) : null
+			updatedAt: d.updatedAt ? Date.parse(d.updatedAt) : null,
+			isLocked: d.isLocked
 		};
 	}
 	const now = (deps.now ?? Date.now)();
-	const rankOptions = { intent, liked, passed, details, now };
+	const rankOptions = { intent, liked, passed, details, now, filters: options.filters };
 	let ranked = rankCandidates(me, resolved, relations, following, rankOptions);
 	let refused = false;
 	if (intent && ranked.length > 0) {
@@ -337,7 +352,7 @@ export async function buildDeck(
 		? []
 		: pickDeck(ranked, (r) => r.member.host, rationSize(all.length), 4, options.rand);
 	const cards: Card[] = picked.map(({ member: m, badges }) =>
-		toCard(m, detailed.get(ids.get(m.acct) as string) as Detailed, badges)
+		toCard(m, detailed.get(ids.get(m.acct) as string) as Detailed, badges, now)
 	);
 	return { cards, count: all.length, refused };
 }

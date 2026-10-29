@@ -247,6 +247,37 @@ describe('buildDeck', () => {
 		const deck = await buildDeck(d, viewer, new Set(liked), [], { liked });
 		expect(deck.cards.map((c) => c.acct)).toEqual(['cook@y', 'code@y']);
 	});
+	it('探す側の条件をデッキに効かせ、カードには本人が隠していない帯だけ付ける', async () => {
+		const d = await deps();
+		const year = 365 * day;
+		await seed(d, [
+			me,
+			member('locked1', 'y', { isCat: true, accountCreatedAt: now - 5 * year }),
+			member('a', 'y', {
+				accountCreatedAt: now - 5 * year,
+				hiddenTraits: ['monologue', 'veteran']
+			}),
+			member('b', 'x')
+		]);
+		const all = await buildDeck(d, viewer, new Set());
+		expect(all.cards.map((c) => c.acct).sort()).toEqual(['a@y', 'b@x', 'locked1@y']);
+		expect(all.cards.find((c) => c.acct === 'locked1@y')?.traits).toEqual([
+			'monologue',
+			'cat',
+			'veteran'
+		]);
+		expect(all.cards.find((c) => c.acct === 'a@y')?.traits).toEqual([]);
+		const filtered = await buildDeck(d, viewer, new Set(), [], {
+			filters: {
+				hosts: 'other',
+				activeDays: null,
+				locked: false,
+				bots: true,
+				priority: 'recommended'
+			}
+		});
+		expect(filtered.cards.map((c) => c.acct)).toEqual(['a@y']);
+	});
 	it('いいね・よくないね済みと、ブロック関係は出さない', async () => {
 		const d = await deps({ api: api({ blocked: ['b@z'] }) });
 		await seed(d, [me, member('a', 'y'), member('b', 'z'), member('c', 'z')]);

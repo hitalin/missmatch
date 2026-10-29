@@ -1,21 +1,33 @@
 <script lang="ts">
 	import Icon from '$lib/components/Icon.svelte';
-	import { ESTIMATE_TTL_MS, MAX_CHIPS, type Member } from '$lib/people';
+	import {
+		ESTIMATE_TTL_MS,
+		MAX_CHIPS,
+		type Member,
+		TRAIT_LABELS,
+		type Trait,
+		traitsOf
+	} from '$lib/people';
+	import type { DeckFilters } from '$lib/people-deck';
 	import { GENRE_LABELS, GENRES, type Genre } from '$lib/types';
 
 	// 人モードの「あなた」タブ。サーバー探しの Settings と同じ骨組み（見出し行 + 3 列のパネル）で、
-	// 参加の状態・話したいこと・カードに出すもの・読み取りと権限を 1 画面に収める。選択は 1 タップで決まる
+	// 参加の状態・話したいこと・投稿のしかたの帯・カードに出すもの・探す側の条件・権限を 1 画面に収める。選択は 1 タップで決まる
 	let {
 		me,
 		count,
 		canFollow,
+		filters,
+		onfilters,
 		onpatch,
 		onleave
 	}: {
 		me: Member;
 		count: number; // いまカードに出ている参加者の数（自分を含む）
 		canFollow: boolean;
-		onpatch: (patch: { chips?: Genre[]; profileOnly?: boolean }) => void;
+		filters: DeckFilters; // 探す側の条件（この端末だけ）
+		onfilters: (f: DeckFilters) => void;
+		onpatch: (patch: { chips?: Genre[]; profileOnly?: boolean; hiddenTraits?: Trait[] }) => void;
 		onleave: () => void;
 	} = $props();
 
@@ -31,6 +43,17 @@
 			: []
 	);
 	const nextRead = $derived(me.estimate ? me.estimate.at + ESTIMATE_TTL_MS : null);
+	// 投稿のしかた・Misskey の帯: 推定と事実から出るものを並べ、本人は出す/出さないだけ選ぶ（偽れないので事実として信用できる）
+	const traits = $derived(traitsOf(me, Date.now()));
+	const hiddenTraits = $derived(new Set(me.hiddenTraits ?? []));
+	function toggleTrait(t: Trait) {
+		const next = hiddenTraits.has(t)
+			? (me.hiddenTraits ?? []).filter((x) => x !== t)
+			: [...(me.hiddenTraits ?? []), t];
+		onpatch({ hiddenTraits: next });
+	}
+	const setFilter = <K extends keyof DeckFilters>(k: K, v: DeckFilters[K]) =>
+		onfilters({ ...filters, [k]: v });
 
 	function toggleChip(g: Genre) {
 		const next = me.chips.includes(g) ? me.chips.filter((c) => c !== g) : full ? me.chips : [...me.chips, g];
@@ -112,6 +135,24 @@
 				<p class="help">ノートからの推定: {estimated.map((g) => GENRE_LABELS[g]).join('・')}</p>
 			{/if}
 		</div>
+		<div class="panel block">
+			<h2>投稿のしかた・Misskey の帯 <span class="muted small">ノートと Misskey の事実から。出すものだけ選ぶ</span></h2>
+			{#if traits.length === 0}
+				<p class="help">まだ帯はありません。ノートを 10 件以上読めると、返信の多さ・夜型・投稿量・画像・リノートの傾向が出ます。</p>
+			{:else}
+				<ul class="chips">
+					{#each traits as t (t)}
+						{@const on = !hiddenTraits.has(t)}
+						<li>
+							<button class="chip" class:on aria-pressed={on} title={on ? 'カードに出しています' : 'カードに出していません'} onclick={() => toggleTrait(t)}>
+								{#if on}<Icon name="check" size={13} />{/if}{TRAIT_LABELS[t]}
+							</button>
+						</li>
+					{/each}
+				</ul>
+				<p class="help">自己申告ではなく、読んだノートと Misskey の設定から決まります。外しても並びは変わりません。</p>
+			{/if}
+		</div>
 	</div>
 
 	<div class="col">
@@ -131,6 +172,37 @@
 			{:else}
 				<p class="help">出せる公開ノートがまだありません。増えると反応の多い 3 件を出します。</p>
 			{/if}
+		</div>
+		<div class="panel block">
+			<h2>出す人 <span class="muted small">この端末だけ。カードを集め直します</span></h2>
+			<div class="field">
+				<span class="label">サーバー</span>
+				<div class="seg seg3" role="radiogroup" aria-label="サーバー">
+					{#each [['any', 'すべて'], ['same', '同じサーバー'], ['other', '他のサーバー']] as [v, label] (v)}
+						<button role="radio" aria-checked={filters.hosts === v} class:on={filters.hosts === v} onclick={() => setFilter('hosts', v as DeckFilters['hosts'])}>{label}</button>
+					{/each}
+				</div>
+			</div>
+			<div class="field">
+				<span class="label">最近投稿した人</span>
+				<div class="seg seg3" role="radiogroup" aria-label="最近投稿した人">
+					{#each [[null, '問わない'], [30, '30 日以内'], [7, '7 日以内']] as [v, label] (label)}
+						<button role="radio" aria-checked={filters.activeDays === v} class:on={filters.activeDays === v} onclick={() => setFilter('activeDays', v as DeckFilters['activeDays'])}>{label}</button>
+					{/each}
+				</div>
+			</div>
+			<div class="field">
+				<span class="label">並びの優先</span>
+				<div class="seg seg3" role="radiogroup" aria-label="並びの優先">
+					{#each [['recommended', 'おすすめ'], ['fresh', '新しく参加'], ['active', '最近投稿']] as [v, label] (v)}
+						<button role="radio" aria-checked={filters.priority === v} class:on={filters.priority === v} onclick={() => setFilter('priority', v as DeckFilters['priority'])}>{label}</button>
+					{/each}
+				</div>
+			</div>
+			<ul class="chips">
+				<li><button class="chip" class:on={filters.locked} aria-pressed={filters.locked} onclick={() => setFilter('locked', !filters.locked)}>{#if filters.locked}<Icon name="check" size={13} />{/if}承認制のアカウントも出す</button></li>
+				<li><button class="chip" class:on={filters.bots} aria-pressed={filters.bots} onclick={() => setFilter('bots', !filters.bots)}>{#if filters.bots}<Icon name="check" size={13} />{/if}bot も出す</button></li>
+			</ul>
 		</div>
 		<div class="panel block">
 			<h2>フォローの権限 <span class="muted small">{canFollow ? 'あり' : '無し'}</span></h2>
@@ -265,6 +337,16 @@
 	.facts dd {
 		margin: 0;
 	}
+	.field {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+	.label {
+		font-size: 0.74rem;
+		font-weight: 700;
+		color: var(--fg-muted);
+	}
 	/* 単一選択: Settings と同じピル型のトラック */
 	.seg {
 		display: grid;
@@ -276,6 +358,9 @@
 	}
 	.seg2 {
 		grid-template-columns: 1fr 1fr;
+	}
+	.seg3 {
+		grid-template-columns: 1fr 1fr 1fr;
 	}
 	.seg button {
 		white-space: nowrap;

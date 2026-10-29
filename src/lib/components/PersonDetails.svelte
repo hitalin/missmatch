@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { TRAIT_LABELS } from '$lib/people';
 	import type { Card } from '$lib/server/deck';
 	import { GENRE_LABELS } from '$lib/types';
 	import Icon from './Icon.svelte';
@@ -68,6 +69,7 @@
 		{#if card.badges.common >= 2}<li>共通のフォロー先 {card.badges.common} 人</li>{/if}
 		{#if card.badges.sameHost}<li>同じサーバー</li>{/if}
 		{#each card.chips as c (c)}<li>{GENRE_LABELS[c]}</li>{/each}
+		{#each card.traits as t (t)}<li class="trait">{TRAIT_LABELS[t]}</li>{/each}
 	</ul>
 	{#if card.description}<p class="bio">{card.description}</p>{/if}
 	{#if card.fields.length > 0}
@@ -156,6 +158,12 @@
 		background: var(--panel-2);
 		font-size: 0.74rem;
 		font-weight: 700;
+	}
+	.facts li.trait {
+		background: none;
+		box-shadow: inset 0 0 0 1px var(--border);
+		font-weight: 400;
+		color: var(--fg-muted);
 	}
 	.facts li.you {
 		background: var(--love-soft);

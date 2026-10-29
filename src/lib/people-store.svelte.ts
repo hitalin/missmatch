@@ -1,6 +1,8 @@
 // 人モードの「いいね」「よくないね」「見たマッチ」はブラウザにだけ残す（docs/PEOPLE.md §4・§6）。
 // サーバーには誰をスワイプしたかを送らない（デッキを頼むときに除外一覧として送るだけ）
 
+import { DEFAULT_FILTERS, type DeckFilters, parseFilters } from './people-deck';
+
 const KEY = 'missmatch:people:v1';
 const PASS_TTL_MS = 30 * 24 * 60 * 60 * 1000; // よくないねは 30 日で再び出る
 
@@ -15,6 +17,7 @@ interface Stored {
 	passed: Record<string, LikedPerson>;
 	seenMatches: string[];
 	mode?: 'server' | 'people';
+	filters?: DeckFilters; // 探す側の条件（この端末だけ）
 }
 
 function load(): Stored {
@@ -88,6 +91,13 @@ export const peopleStore = {
 	},
 	markMatchesSeen(accts: string[]) {
 		data = { ...data, seenMatches: [...new Set([...data.seenMatches, ...accts])] };
+		save();
+	},
+	get filters(): DeckFilters {
+		return data.filters ? parseFilters(data.filters) : DEFAULT_FILTERS;
+	},
+	setFilters(filters: DeckFilters) {
+		data = { ...data, filters };
 		save();
 	}
 };

@@ -16,6 +16,7 @@ import {
 	normalizeAcct,
 	notesPerDay,
 	PEOPLE_VERSION,
+	postingStyle,
 	replyRatio,
 	representativeNoteIds,
 	serverCap
@@ -126,6 +127,8 @@ interface Self {
 	fields: { name: string; value: string }[];
 	pinnedNotes: { text?: string | null }[];
 	isLocked: boolean;
+	isCat?: boolean;
+	isBot?: boolean;
 }
 
 export interface JoinInput {
@@ -147,11 +150,16 @@ async function fetchEligible(deps: PeopleDeps, host: string, userId: string, tok
 		{ userId, limit: 100, withReplies: true, withRenotes: true },
 		token
 	)) as MisskeyNote[];
-	return eligibleNotes(notes);
+	return { eligible: eligibleNotes(notes), style: postingStyle(notes) };
 }
 
 // 直近 50 件（無ければ bio と固定ノートだけ）を Clef に読ませ、推定と判定を返す
-async function estimate(deps: PeopleDeps, self: Self, eligible: EligibleNote[]) {
+async function estimate(
+	deps: PeopleDeps,
+	self: Self,
+	eligible: EligibleNote[],
+	style: { imageRatio: number; renoteRatio: number }
+) {
 	const read = eligible.slice(0, MAX_NOTES_READ);
 	const request = buildMemberRequest({
 		name: self.name ?? self.username,
@@ -181,6 +189,7 @@ async function estimate(deps: PeopleDeps, self: Self, eligible: EligibleNote[]) 
 			replyRatio: replyRatio(eligible),
 			notesPerDay: notesPerDay(eligible),
 			nightRatio: nightRatio(eligible),
+			...style,
 			sampleCount: read.length,
 			hash,
 			at: (deps.now ?? Date.now)()
@@ -216,6 +225,13 @@ async function cacheFollowing(
 	return true;
 }
 
+// Misskey の事実（帯と探す側の条件に使う）。参加時と 7 日おきの読み直しで取り直す
+const factsOf = (self: Self) => ({
+	isCat: self.isCat === true,
+	isBot: self.isBot === true,
+	accountCreatedAt: Date.parse(self.createdAt)
+});
+
 export async function joinMember(
 	deps: PeopleDeps,
 	session: { user: AuthUser; token: string },
@@ -230,11 +246,11 @@ export async function joinMember(
 	if (onHost >= serverCap(server?.dru15 ?? null)) return { ok: false, reason: 'server-cap' };
 
 	const self = (await deps.api(host, 'i', {}, session.token)) as Self;
-	const eligible = await fetchEligible(deps, host, self.id, session.token);
+	const { eligible, style } = await fetchEligible(deps, host, self.id, session.token);
 	const eligibility = joinEligibility({ eligibleCount: eligible.length });
 	if (!eligibility.ok) return { ok: false, reason: eligibility.reason };
 
-	const { judgement, estimate: est } = await estimate(deps, self, eligible);
+	const { judgement, estimate: est } = await estimate(deps, self, eligible, style);
 	if (judgement.verdict === 'reject')
 		return { ok: false, reason: judgement.kind, noteIds: judgement.noteIds };
 
@@ -251,6 +267,8 @@ export async function joinMember(
 		profileOnly: input.profileOnly,
 		followingPublic,
 		noteIds: representativeNoteIds(eligible),
+		...factsOf(self),
+		hiddenTraits: [],
 		estimate: est,
 		warning: judgement.verdict === 'warn' ? { noteIds: judgement.noteIds, at: now } : null,
 		hidden: null
@@ -302,8 +320,8 @@ export async function refreshMembers(
 			}
 			continue;
 		}
-		const eligible = await fetchEligible(deps, m.host, m.userId, token);
-		const { judgement, estimate: est } = await estimate(deps, self, eligible);
+		const { eligible, style } = await fetchEligible(deps, m.host, m.userId, token);
+		const { judgement, estimate: est } = await estimate(deps, self, eligible, style);
 		const hidden =
 			judgement.verdict === 'reject'
 				? { kind: judgement.kind as HiddenKind, noteIds: judgement.noteIds, at: now }
@@ -316,6 +334,7 @@ export async function refreshMembers(
 			name: self.name ?? self.username,
 			followingPublic,
 			noteIds: representativeNoteIds(eligible),
+			...factsOf(self),
 			estimate: est,
 			warning: judgement.verdict === 'warn' ? { noteIds: judgement.noteIds, at: now } : null,
 			hidden

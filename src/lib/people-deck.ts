@@ -67,17 +67,23 @@ const WEIGHTS = {
 	fresh: 0.4,
 	sameHost: 0.3
 };
-export function scoreOf(s: Signals, withWords: boolean): number {
+export function scoreOf(
+	s: Signals,
+	withWords: boolean,
+	priority: DeckFilters['priority'] = 'recommended'
+): number {
 	const match = s.fit ?? s.intent;
+	const activity = priority === 'active' ? PRIORITY_WEIGHT : WEIGHTS.activity;
+	const fresh = priority === 'fresh' ? PRIORITY_WEIGHT : WEIGHTS.fresh;
 	return (
 		(match !== null ? (s.fit !== null ? WEIGHTS.fit : WEIGHTS.intent) * match : 0) +
 		(withWords ? WEIGHTS.topicWithWords : WEIGHTS.topic) * s.topic +
 		WEIGHTS.taste * s.taste +
 		WEIGHTS.followsYou * s.followsYou +
 		WEIGHTS.common * s.common +
-		WEIGHTS.activity * s.activity +
+		activity * s.activity +
 		WEIGHTS.reciprocity * s.reciprocity +
-		WEIGHTS.fresh * s.fresh +
+		fresh * s.fresh +
 		WEIGHTS.sameHost * s.sameHost
 	);
 }
@@ -161,6 +167,57 @@ export interface Detail {
 	followersCount?: number;
 	followingCount?: number;
 	updatedAt?: number | null; // 最後の投稿（ms）
+	isLocked?: boolean;
+}
+
+// 探す側の条件（Tinder の Discovery settings に相当）。ブラウザに保存し、デッキを頼むときに送る
+export interface DeckFilters {
+	hosts: 'any' | 'same' | 'other'; // 自分のサーバーの人 / 他のサーバーの人
+	activeDays: 7 | 30 | null; // 最近投稿した人だけ（users/show の updatedAt）
+	locked: boolean; // 承認制のアカウントを出す
+	bots: boolean; // bot を出す
+	priority: 'recommended' | 'fresh' | 'active'; // 並びの優先
+}
+export const DEFAULT_FILTERS: DeckFilters = {
+	hosts: 'any',
+	activeDays: null,
+	locked: true,
+	bots: true,
+	priority: 'recommended'
+};
+const PRIORITY_WEIGHT = 2.5; // 優先した信号の重み（あなたをフォロー 1.5 より上、噛み合い 3.0 より下）
+export function parseFilters(x: unknown): DeckFilters {
+	const f = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+	const oneOf = <T>(v: unknown, list: readonly T[], d: T): T =>
+		(list as readonly unknown[]).includes(v) ? (v as T) : d;
+	return {
+		hosts: oneOf(f.hosts, ['any', 'same', 'other'] as const, DEFAULT_FILTERS.hosts),
+		activeDays: oneOf(f.activeDays, [7, 30, null] as const, DEFAULT_FILTERS.activeDays),
+		locked: typeof f.locked === 'boolean' ? f.locked : DEFAULT_FILTERS.locked,
+		bots: typeof f.bots === 'boolean' ? f.bots : DEFAULT_FILTERS.bots,
+		priority: oneOf(
+			f.priority,
+			['recommended', 'fresh', 'active'] as const,
+			DEFAULT_FILTERS.priority
+		)
+	};
+}
+function passesFilters(
+	me: Member,
+	m: Member,
+	d: Detail | undefined,
+	f: DeckFilters,
+	now: number
+): boolean {
+	if (f.hosts === 'same' && m.host !== me.host) return false;
+	if (f.hosts === 'other' && m.host === me.host) return false;
+	if (f.activeDays !== null) {
+		const at = d?.updatedAt;
+		if (at === null || at === undefined || now - at > f.activeDays * DAY) return false;
+	}
+	if (!f.locked && d?.isLocked) return false;
+	if (!f.bots && m.isBot) return false;
+	return true;
 }
 
 export function rankCandidates(
@@ -175,10 +232,12 @@ export function rankCandidates(
 		liked?: Member[]; // いいねした参加者（スワイプ学習）
 		passed?: Member[];
 		details?: Record<string, Detail>; // acct → users/show の数（活動・フォロー返し）
+		filters?: DeckFilters; // 探す側の条件
 		now?: number;
 	} = {}
 ): Ranked[] {
 	const now = options.now ?? Date.now();
+	const filters = options.filters ?? DEFAULT_FILTERS;
 	const mine = me.followingPublic ? (following[me.acct] ?? []) : [];
 	const withWords = !!options.intent;
 	const liked = options.liked ?? [];
@@ -196,9 +255,10 @@ export function rankCandidates(
 			r.isMuted
 		)
 			continue;
+		const d = options.details?.[m.acct];
+		if (!passesFilters(me, m, d, filters, now)) continue;
 		const common =
 			m.followingPublic && mine.length > 0 ? commonFollowing(mine, following[m.acct] ?? []) : 0;
-		const d = options.details?.[m.acct];
 		const signals: Signals = {
 			fit: options.fit?.[m.acct] ?? null,
 			intent: options.intent ? intentMatch(options.intent, m.estimate) : null,
@@ -215,7 +275,7 @@ export function rankCandidates(
 			member: m,
 			badges: { followsYou: r.isFollowed, common, sameHost: m.host === me.host },
 			signals,
-			score: scoreOf(signals, withWords)
+			score: scoreOf(signals, withWords, filters.priority)
 		});
 	}
 	return ranked.sort((a, b) => b.score - a.score || b.member.joinedAt - a.member.joinedAt);

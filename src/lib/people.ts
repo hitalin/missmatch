@@ -145,15 +145,89 @@ export interface Member {
 	profileOnly: boolean; // 代表ノートをカードに出さない
 	followingPublic: boolean; // followingVisibility が public なら共通のフォロー先を計算する
 	noteIds: string[]; // 代表ノート（id だけ）
+	isCat?: boolean; // Misskey の猫モード（古い記録には無い）
+	isBot?: boolean;
+	accountCreatedAt?: number; // Misskey のアカウントを作った時刻（Misskey 歴）
+	hiddenTraits?: Trait[]; // 本人がカードに出さないと選んだ帯
 	estimate: {
 		genre: Record<Genre, number>;
 		replyRatio: number;
 		notesPerDay: number;
 		nightRatio?: number; // 日本時間 0〜5 時台の割合（古い推定には無い）
+		imageRatio?: number; // 公開ノートのうち画像付きの割合
+		renoteRatio?: number; // 公開ノートのうち純リノートの割合
 		sampleCount: number;
 		hash: string; // 読んだ範囲
 		at: number;
 	} | null;
 	warning: { noteIds: string[]; at: number } | null; // 募集の表明が 1 件（本人にだけ見せる）
 	hidden: { kind: HiddenKind; noteIds: string[]; at: number } | null;
+}
+
+// 公開ノートのうち、画像付きと純リノート（引用は本人の投稿に数える）の割合。eligibleNotes の前の生のノートから数える
+export function postingStyle(notes: MisskeyNote[]): { imageRatio: number; renoteRatio: number } {
+	const pub = notes.filter((n) => n.visibility === 'public');
+	if (pub.length === 0) return { imageRatio: 0, renoteRatio: 0 };
+	const images = pub.filter((n) => (n.fileIds?.length ?? 0) > 0).length;
+	const renotes = pub.filter((n) => n.renoteId && !n.text).length;
+	return { imageRatio: images / pub.length, renoteRatio: renotes / pub.length };
+}
+
+// 投稿のしかた・Misskey の事実の帯（Tinder の Lifestyle に相当。自己申告でなく推定と事実から出し、本人は出す/出さないだけ選ぶ）。
+// しきい値は people-intent.ts の希望の読み取りと同じ
+export const TRAITS = [
+	'conversational',
+	'monologue',
+	'night',
+	'prolific',
+	'quiet',
+	'visual',
+	'renoter',
+	'cat',
+	'veteran',
+	'newcomer'
+] as const;
+export type Trait = (typeof TRAITS)[number];
+export const TRAIT_LABELS: Record<Trait, string> = {
+	conversational: '会話型（返信が多め）',
+	monologue: '独り言型',
+	night: '夜型',
+	prolific: '毎日たくさん投稿',
+	quiet: '投稿は少なめ',
+	visual: '画像をよく貼る',
+	renoter: 'リノート多め',
+	cat: '猫',
+	veteran: 'Misskey 歴 3 年以上',
+	newcomer: 'Misskey を始めたばかり'
+};
+const TRAIT_MIN_SAMPLE = 10; // 投稿のしかたを言うのに要るノート数
+const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+const NEWCOMER_MS = 90 * 24 * 60 * 60 * 1000;
+export function traitsOf(
+	m: Pick<Member, 'estimate' | 'isCat' | 'accountCreatedAt'>,
+	now: number
+): Trait[] {
+	const out: Trait[] = [];
+	const e = m.estimate;
+	if (e && e.sampleCount >= TRAIT_MIN_SAMPLE) {
+		if (e.replyRatio >= 0.4) out.push('conversational');
+		else if (e.replyRatio < 0.15) out.push('monologue');
+		if ((e.nightRatio ?? 0) >= 0.3) out.push('night');
+		if (e.notesPerDay >= 5) out.push('prolific');
+		else if (e.notesPerDay < 1) out.push('quiet');
+		if ((e.imageRatio ?? 0) >= 0.3) out.push('visual');
+		if ((e.renoteRatio ?? 0) >= 0.5) out.push('renoter');
+	}
+	if (m.isCat) out.push('cat');
+	if (m.accountCreatedAt !== undefined) {
+		const age = now - m.accountCreatedAt;
+		if (age >= 3 * YEAR_MS) out.push('veteran');
+		else if (age <= NEWCOMER_MS) out.push('newcomer');
+	}
+	return out;
+}
+// カードに出す帯 = 帯から本人が隠したものを除いたもの
+export function visibleTraits(m: Member, now: number): Trait[] {
+	const hidden = new Set(m.hiddenTraits ?? []);
+	return traitsOf(m, now).filter((t) => !hidden.has(t));
 }

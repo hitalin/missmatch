@@ -126,6 +126,20 @@ describe('joinMember', () => {
 		).not.toContain('tok-1');
 		expect(await countMembers(d.kv)).toBe(1);
 	});
+	it('Misskey の事実（猫・bot・アカウントの古さ）と投稿のしかた（画像・リノートの割合）も記録する', async () => {
+		const notes = Array.from({ length: 12 }, (_, i) =>
+			note(i, i < 3 ? { fileIds: ['f'] } : i < 9 ? { renoteId: 'r', text: null } : {})
+		);
+		const d = await deps({ api: api(notes, { isCat: true, isBot: false }) });
+		expect((await joinMember(d, session, input)).ok).toBe(true);
+		const m = await readMember(d.kv, 'misskey.io', 'u1');
+		expect(m?.isCat).toBe(true);
+		expect(m?.isBot).toBe(false);
+		expect(m?.accountCreatedAt).toBe(now - 100 * day);
+		expect(m?.estimate?.imageRatio).toBe(0.25);
+		expect(m?.estimate?.renoteRatio).toBe(0.5);
+		expect(m?.hiddenTraits).toEqual([]);
+	});
 	it('ノートが無くてもプロフィールだけで参加できる（推定は空）', async () => {
 		const d = await deps({ api: api([]) });
 		expect(await joinMember(d, session, input)).toEqual({ ok: true });

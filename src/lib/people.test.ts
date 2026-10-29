@@ -6,9 +6,11 @@ import {
 	nightRatio,
 	normalizeAcct,
 	notesPerDay,
+	postingStyle,
 	replyRatio,
 	representativeNoteIds,
-	serverCap
+	serverCap,
+	traitsOf
 } from './people';
 
 const day = 24 * 60 * 60 * 1000;
@@ -125,5 +127,58 @@ describe('normalizeAcct / serverCap', () => {
 		expect(serverCap(1000)).toBe(100);
 		expect(serverCap(20)).toBe(5);
 		expect(serverCap(null)).toBe(5);
+	});
+});
+
+describe('postingStyle', () => {
+	it('公開ノートのうち画像付きと純リノートの割合（引用は本人の投稿に数える）', () => {
+		const notes = [
+			note({ id: 'a', fileIds: ['f1'] }),
+			note({ id: 'b', fileIds: ['f1', 'f2'], text: null }),
+			note({ id: 'c', renoteId: 'r', text: null }),
+			note({ id: 'd', renoteId: 'r', text: 'これは引用' }),
+			note({ id: 'e', visibility: 'home' }) // 公開でないノートは数えない
+		];
+		expect(postingStyle(notes)).toEqual({ imageRatio: 0.5, renoteRatio: 0.25 });
+		expect(postingStyle([])).toEqual({ imageRatio: 0, renoteRatio: 0 });
+	});
+});
+
+describe('traitsOf', () => {
+	const year = 365 * day;
+	const est = (over: Partial<NonNullable<Parameters<typeof traitsOf>[0]['estimate']>> = {}) => ({
+		genre: {} as never,
+		replyRatio: 0.2,
+		notesPerDay: 2,
+		nightRatio: 0.1,
+		imageRatio: 0,
+		renoteRatio: 0,
+		sampleCount: 30,
+		hash: 'h',
+		at: now,
+		...over
+	});
+	it('返信が多ければ会話型、少なければ独り言型。夜・投稿量・画像・リノートも同じしきい値で帯にする', () => {
+		expect(traitsOf({ estimate: est({ replyRatio: 0.4 }) }, now)).toEqual(['conversational']);
+		expect(traitsOf({ estimate: est({ replyRatio: 0.1 }) }, now)).toEqual(['monologue']);
+		expect(
+			traitsOf(
+				{
+					estimate: est({ nightRatio: 0.3, notesPerDay: 5, imageRatio: 0.3, renoteRatio: 0.5 })
+				},
+				now
+			)
+		).toEqual(['night', 'prolific', 'visual', 'renoter']);
+		expect(traitsOf({ estimate: est({ notesPerDay: 0.5 }) }, now)).toEqual(['quiet']);
+	});
+	it('読んだノートが 10 件未満なら投稿のしかたは出さない。推定が無くても Misskey の事実は出す', () => {
+		expect(traitsOf({ estimate: est({ replyRatio: 0.9, sampleCount: 9 }) }, now)).toEqual([]);
+		expect(
+			traitsOf({ estimate: null, isCat: true, accountCreatedAt: now - 4 * year }, now)
+		).toEqual(['cat', 'veteran']);
+		expect(traitsOf({ estimate: null, accountCreatedAt: now - 30 * day }, now)).toEqual([
+			'newcomer'
+		]);
+		expect(traitsOf({ estimate: null, accountCreatedAt: now - year }, now)).toEqual([]);
 	});
 });

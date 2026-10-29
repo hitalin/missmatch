@@ -2,8 +2,8 @@
 	import { untrack } from 'svelte';
 	import type { AuthUser } from '$lib/auth';
 	import { MAX_INTENT_LENGTH } from '$lib/intent';
-	import type { Member } from '$lib/people';
-	import type { Relation } from '$lib/people-deck';
+	import type { Member, Trait } from '$lib/people';
+	import type { DeckFilters, Relation } from '$lib/people-deck';
 	import { peopleStore } from '$lib/people-store.svelte';
 	import type { Card } from '$lib/server/deck';
 	import type { Genre } from '$lib/types';
@@ -126,7 +126,8 @@ import PeopleSettings from './PeopleSettings.svelte';
 					exclude: peopleStore.excluded,
 					turns: allTurns,
 					liked: peopleStore.liked.slice(0, 50).map((p) => p.acct),
-					passed: peopleStore.passed.slice(0, 50).map((p) => p.acct)
+					passed: peopleStore.passed.slice(0, 50).map((p) => p.acct),
+					filters: peopleStore.filters
 				})
 			});
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -194,9 +195,9 @@ import PeopleSettings from './PeopleSettings.svelte';
 		draft = '';
 		onrefine(t);
 	}
-	// 言葉の並びが変わったら（送る・足す・外す・過去の検索を開く）、参加済みならデッキを集め直す
+	// 言葉の並び（送る・足す・外す・過去の検索を開く）か探す側の条件が変わったら、参加済みならデッキを集め直す
 	$effect(() => {
-		const key = allTurns.join('\n');
+		const key = allTurns.join('\n') + JSON.stringify(peopleStore.filters);
 		if (!browsing || !status?.me) return;
 		untrack(() => {
 			void key;
@@ -236,7 +237,7 @@ import PeopleSettings from './PeopleSettings.svelte';
 		await loadStatus();
 	}
 	// 「あなた」の変更は先に画面へ反映し、保存に失敗したら戻す
-	async function patchMe(patch: { chips?: Genre[]; profileOnly?: boolean }) {
+	async function patchMe(patch: { chips?: Genre[]; profileOnly?: boolean; hiddenTraits?: Trait[] }) {
 		if (!status?.me) return;
 		const before = status.me;
 		status = { ...status, me: { ...before, ...patch } };
@@ -384,7 +385,15 @@ import PeopleSettings from './PeopleSettings.svelte';
 {:else if tab === 'passed'}
 	<PeopleGrid people={peopleStore.passed} mode="passed" onremove={(a) => peopleStore.restore(a)} onfollow={follow} onunfollow={unfollow} onreport={reportCard} />
 {:else}
-	<PeopleSettings me={status.me} count={status.count} canFollow={status.canFollow} onpatch={patchMe} onleave={leave} />
+	<PeopleSettings
+		me={status.me}
+		count={status.count}
+		canFollow={status.canFollow}
+		filters={peopleStore.filters}
+		onfilters={(f: DeckFilters) => peopleStore.setFilters(f)}
+		onpatch={patchMe}
+		onleave={leave}
+	/>
 {/if}
 
 {#if newMatches.length > 0}

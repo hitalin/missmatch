@@ -72,7 +72,8 @@
 		pinned: [],
 		noteIds: ['_'],
 		profileOnly: false,
-		isLocked: false
+		isLocked: false,
+		traits: []
 	});
 </script>
 
