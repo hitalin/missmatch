@@ -1,9 +1,9 @@
 // 人モードの「いいね」「よくないね」「見たマッチ」はブラウザにだけ残す（docs/PEOPLE.md §4・§6）。
 // サーバーには誰をスワイプしたかを送らない（デッキを頼むときに除外一覧として送るだけ）
 
-import { DEFAULT_FILTERS, type DeckFilters, parseFilters } from './people-deck';
+import { DEFAULT_FILTERS, type DeckFilters, parseFilters } from "./people-deck";
 
-const KEY = 'missmatch:people:v1';
+const KEY = "missmatch:people:v1";
 const PASS_TTL_MS = 30 * 24 * 60 * 60 * 1000; // よくないねは 30 日で再び出る
 
 export interface LikedPerson {
@@ -16,16 +16,22 @@ interface Stored {
 	liked: Record<string, LikedPerson>; // acct → いいねした時刻と表示用の名前
 	passed: Record<string, LikedPerson>;
 	seenMatches: string[];
-	mode?: 'server' | 'people';
+	mode?: "server" | "people";
 	filters?: DeckFilters; // 探す側の条件（この端末だけ）
 }
 
 function load(): Stored {
-	if (typeof localStorage === 'undefined') return { liked: {}, passed: {}, seenMatches: [] };
+	if (typeof localStorage === "undefined")
+		return { liked: {}, passed: {}, seenMatches: [] };
 	try {
 		const raw = localStorage.getItem(KEY);
 		if (raw)
-			return { liked: {}, passed: {}, seenMatches: [], ...(JSON.parse(raw) as Partial<Stored>) };
+			return {
+				liked: {},
+				passed: {},
+				seenMatches: [],
+				...(JSON.parse(raw) as Partial<Stored>),
+			};
 	} catch {
 		// 壊れていれば作り直す
 	}
@@ -55,21 +61,29 @@ export const peopleStore = {
 			.sort((a, b) => b[1].at - a[1].at)
 			.map(([acct, p]) => ({ acct, ...p }));
 	},
-	get mode(): 'server' | 'people' {
-		return data.mode ?? 'server';
+	get mode(): "server" | "people" {
+		return data.mode ?? "server";
 	},
-	setMode(mode: 'server' | 'people') {
+	setMode(mode: "server" | "people") {
 		data = { ...data, mode };
 		save();
 	},
-	like(acct: string, who: Omit<LikedPerson, 'at'>) {
+	like(acct: string, who: Omit<LikedPerson, "at">) {
 		const { [acct]: _p, ...passed } = data.passed;
-		data = { ...data, liked: { ...data.liked, [acct]: { ...who, at: Date.now() } }, passed };
+		data = {
+			...data,
+			liked: { ...data.liked, [acct]: { ...who, at: Date.now() } },
+			passed,
+		};
 		save();
 	},
-	pass(acct: string, who: Omit<LikedPerson, 'at'>) {
+	pass(acct: string, who: Omit<LikedPerson, "at">) {
 		const { [acct]: _l, ...liked } = data.liked;
-		data = { ...data, passed: { ...data.passed, [acct]: { ...who, at: Date.now() } }, liked };
+		data = {
+			...data,
+			passed: { ...data.passed, [acct]: { ...who, at: Date.now() } },
+			liked,
+		};
 		save();
 	},
 	unlike(acct: string) {
@@ -90,7 +104,10 @@ export const peopleStore = {
 		return data.seenMatches;
 	},
 	markMatchesSeen(accts: string[]) {
-		data = { ...data, seenMatches: [...new Set([...data.seenMatches, ...accts])] };
+		data = {
+			...data,
+			seenMatches: [...new Set([...data.seenMatches, ...accts])],
+		};
 		save();
 	},
 	get filters(): DeckFilters {
@@ -99,5 +116,5 @@ export const peopleStore = {
 	setFilters(filters: DeckFilters) {
 		data = { ...data, filters };
 		save();
-	}
+	},
 };

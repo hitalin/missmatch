@@ -1,11 +1,16 @@
-import { byActivity } from '$lib/candidates';
-import { EXAMPLES } from '$lib/examples';
-import { fetchServers } from '$lib/instances';
-import { buildAffinityRequests, buildIntentRequest, parseAffinity, runAffinity } from '$lib/intent';
-import { isInScope } from '$lib/match';
-import { defaultPreferences, type Scope, scopeFor } from '$lib/prefs';
-import { fetchSampleNotes } from '$lib/sample';
-import type { ServerInfo, ServerProfile } from '$lib/types';
+import { byActivity } from "$lib/candidates";
+import { EXAMPLES } from "$lib/examples";
+import { fetchServers } from "$lib/instances";
+import {
+	buildAffinityRequests,
+	buildIntentRequest,
+	parseAffinity,
+	runAffinity,
+} from "$lib/intent";
+import { isInScope } from "$lib/match";
+import { defaultPreferences, type Scope, scopeFor } from "$lib/prefs";
+import { fetchSampleNotes } from "$lib/sample";
+import type { ServerInfo, ServerProfile } from "$lib/types";
 import {
 	type ClefAnswer,
 	type ClefInput,
@@ -15,9 +20,9 @@ import {
 	parseVibeEntry,
 	readMany,
 	type VibeKv,
-	vibeKey
-} from '$lib/vibe';
-import { type Budget, createBudget, meteredRunner } from './budget';
+	vibeKey,
+} from "$lib/vibe";
+import { type Budget, createBudget, meteredRunner } from "./budget";
 import {
 	AFFINITY_CANDIDATES,
 	DEFAULT_EMBED_MODEL,
@@ -30,11 +35,11 @@ import {
 	queryText,
 	refreshTable,
 	tableKey,
-	unpackTable
-} from './embed';
+	unpackTable,
+} from "./embed";
 
 // ServerInfo の形を変えたら上げる
-const SERVERS_KEY = 'servers:v8';
+const SERVERS_KEY = "servers:v8";
 // 一覧は 1 時間より古ければ応答後に取り直す（取りに行くのを待たせない）。KV には 1 日置く
 const SERVERS_FRESH_MS = 60 * 60 * 1000;
 const SERVERS_KEEP_SECONDS = 60 * 60 * 24;
@@ -65,9 +70,11 @@ export function memoryKv(): VibeKv {
 			store.set(key, value);
 		},
 		list: async ({ prefix }) => ({
-			keys: [...store.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })),
-			list_complete: true
-		})
+			keys: [...store.keys()]
+				.filter((k) => k.startsWith(prefix))
+				.map((name) => ({ name })),
+			list_complete: true,
+		}),
 	};
 }
 
@@ -77,7 +84,7 @@ export function kvFrom(ns: KVNamespace): VibeKv {
 		get: (key) => ns.get(key),
 		getMany: (keys) => ns.get(keys),
 		put: (key, value, options) => ns.put(key, value, options),
-		list: (options) => ns.list(options)
+		list: (options) => ns.list(options),
 	};
 }
 
@@ -85,8 +92,10 @@ export function kvFrom(ns: KVNamespace): VibeKv {
 export function clefRunner(ai: Ai): ClefRunner {
 	return (input: ClefInput) =>
 		ai.run(
-			(input.model === 'clef-flash' ? '@cf/cloudflare/clef-flash' : '@cf/cloudflare/clef') as never,
-			input as never
+			(input.model === "clef-flash"
+				? "@cf/cloudflare/clef-flash"
+				: "@cf/cloudflare/clef") as never,
+			input as never,
 		) as unknown as Promise<ClefOutput>;
 }
 
@@ -94,7 +103,7 @@ export function clefRunner(ai: Ai): ClefRunner {
 // embedModel を渡したときだけ埋め込みを用意する（評価用。本番は候補を絞らないので埋め込まない）
 export function clefDeps(
 	env: { AI: Ai; VIBE_KV: KVNamespace },
-	embedModel?: EmbedModel
+	embedModel?: EmbedModel,
 ): Deps & { runner: ClefRunner; budget: Budget } {
 	const kv = kvFrom(env.VIBE_KV);
 	const budget = createBudget(kv);
@@ -103,7 +112,7 @@ export function clefDeps(
 		runner: meteredRunner(clefRunner(env.AI), budget),
 		budget,
 		embedder: embedModel ? embedRunner(env.AI, embedModel) : undefined,
-		embedModel
+		embedModel,
 	};
 }
 
@@ -111,11 +120,18 @@ interface ServersCache {
 	fetchedAt: number;
 	servers: ServerInfo[];
 }
-async function refreshServers(kv: VibeKv, fetcher: () => Promise<ServerInfo[]>) {
+async function refreshServers(
+	kv: VibeKv,
+	fetcher: () => Promise<ServerInfo[]>,
+) {
 	const servers = await fetcher();
-	await kv.put(SERVERS_KEY, JSON.stringify({ fetchedAt: Date.now(), servers } as ServersCache), {
-		expirationTtl: SERVERS_KEEP_SECONDS
-	});
+	await kv.put(
+		SERVERS_KEY,
+		JSON.stringify({ fetchedAt: Date.now(), servers } as ServersCache),
+		{
+			expirationTtl: SERVERS_KEEP_SECONDS,
+		},
+	);
 	return servers;
 }
 
@@ -123,14 +139,18 @@ async function refreshServers(kv: VibeKv, fetcher: () => Promise<ServerInfo[]>) 
 export async function getServers(
 	kv: VibeKv,
 	defer?: Defer,
-	fetcher: () => Promise<ServerInfo[]> = fetchServers
+	fetcher: () => Promise<ServerInfo[]> = fetchServers,
 ): Promise<ServerInfo[]> {
 	const cached = await kv.get(SERVERS_KEY);
 	if (!cached) return refreshServers(kv, fetcher);
 	const { fetchedAt, servers } = JSON.parse(cached) as ServersCache;
 	if (Date.now() - fetchedAt <= SERVERS_FRESH_MS) return servers;
 	if (!defer) return refreshServers(kv, fetcher);
-	defer(refreshServers(kv, fetcher).catch((e) => console.error('[servers] refresh', e)));
+	defer(
+		refreshServers(kv, fetcher).catch((e) =>
+			console.error("[servers] refresh", e),
+		),
+	);
 	return servers;
 }
 
@@ -144,7 +164,10 @@ export interface Deps {
 	fetcher?: () => Promise<ServerInfo[]>; // 既定は joinmisskey の一覧を取りに行く（テストで差し替える）
 }
 
-export async function computeVibes(servers: ServerInfo[], deps: Deps): Promise<ServerProfile[]> {
+export async function computeVibes(
+	servers: ServerInfo[],
+	deps: Deps,
+): Promise<ServerProfile[]> {
 	if (!deps.runner) return servers.map((server) => ({ server, vibe: null }));
 	const runner = deps.runner;
 	const results: ServerProfile[] = new Array(servers.length);
@@ -163,18 +186,22 @@ export async function computeVibes(servers: ServerInfo[], deps: Deps): Promise<S
 				runner,
 				// LTL を公開していないサーバーには触らず、説明文とルールだけで判定する
 				sampler: (s) =>
-					s.ltlAvailable ? (deps.sampler ?? fetchSampleNotes)(s.host) : Promise.resolve([])
+					s.ltlAvailable
+						? (deps.sampler ?? fetchSampleNotes)(s.host)
+						: Promise.resolve([]),
 			});
 			results[i] = { server, vibe };
 		}
 	};
-	await Promise.all(Array.from({ length: Math.min(CONCURRENCY, servers.length) }, worker));
+	await Promise.all(
+		Array.from({ length: Math.min(CONCURRENCY, servers.length) }, worker),
+	);
 	return results;
 }
 
 export type { Scope };
 export function parseScope(value: unknown): Scope {
-	return value === 'all' || value === 'invite' ? value : 'open';
+	return value === "all" || value === "invite" ? value : "open";
 }
 
 interface ProfilesSnapshot {
@@ -183,13 +210,17 @@ interface ProfilesSnapshot {
 	totalCount: number;
 }
 // 置けなくても応答は返す（同じ鍵への書き込みは 1 秒に 1 回までで、同時に組み立てると片方が弾かれる）
-async function putSnapshot(kv: VibeKv, scope: Scope, snapshot: ProfilesSnapshot) {
+async function putSnapshot(
+	kv: VibeKv,
+	scope: Scope,
+	snapshot: ProfilesSnapshot,
+) {
 	try {
 		await kv.put(profilesKey(scope), JSON.stringify(snapshot), {
-			expirationTtl: PROFILES_KEEP_SECONDS
+			expirationTtl: PROFILES_KEEP_SECONDS,
 		});
 	} catch (e) {
-		console.error('[profiles] put', e);
+		console.error("[profiles] put", e);
 	}
 }
 
@@ -198,28 +229,32 @@ async function putSnapshot(kv: VibeKv, scope: Scope, snapshot: ProfilesSnapshot)
 async function buildProfiles(
 	deps: Deps,
 	scope: Scope,
-	defer?: Defer
+	defer?: Defer,
 ): Promise<{ snapshot: ProfilesSnapshot; pendingCount: number }> {
 	const servers = await getServers(deps.kv, defer, deps.fetcher);
 	const joinable = servers.filter((s) => isInScope(s, scope));
 	const raw = await readMany(
 		deps.kv,
-		joinable.map((s) => vibeKey(s.host))
+		joinable.map((s) => vibeKey(s.host)),
 	);
 	const entries = joinable.map((server) => ({
 		server,
-		entry: parseVibeEntry(raw.get(vibeKey(server.host)) ?? null)
+		entry: parseVibeEntry(raw.get(vibeKey(server.host)) ?? null),
 	}));
 	const profiles: ServerProfile[] = entries.map(({ server, entry }) => ({
 		server,
-		vibe: entry.vibe
+		vibe: entry.vibe,
 	}));
-	const snapshot: ProfilesSnapshot = { builtAt: Date.now(), profiles, totalCount: servers.length };
+	const snapshot: ProfilesSnapshot = {
+		builtAt: Date.now(),
+		profiles,
+		totalCount: servers.length,
+	};
 	await putSnapshot(deps.kv, scope, snapshot);
 	// 埋め込みの表も属性表に合わせる（文面の変わったサーバーだけ埋め込み直す。Clef は使わない）
 	if (deps.embedder) {
 		const embedding = ensureTable(deps, scope, profiles).catch((e) =>
-			console.error('[profiles] embeddings', e)
+			console.error("[profiles] embeddings", e),
 		);
 		if (defer) defer(embedding);
 		else await embedding;
@@ -230,17 +265,21 @@ async function buildProfiles(
 		.map(({ server }) => server)
 		.sort(byActivity)
 		.slice(0, CANDIDATE_LIMIT);
-	if (missing.length === 0 || !deps.runner) return { snapshot, pendingCount: 0 };
+	if (missing.length === 0 || !deps.runner)
+		return { snapshot, pendingCount: 0 };
 	const fill = computeVibes(missing, deps).then((computed) => {
 		const byHost = new Map(computed.map((p) => [p.server.host, p.vibe]));
 		const filled: ProfilesSnapshot = {
 			...snapshot,
-			profiles: profiles.map((p) => ({ ...p, vibe: byHost.get(p.server.host) ?? p.vibe }))
+			profiles: profiles.map((p) => ({
+				...p,
+				vibe: byHost.get(p.server.host) ?? p.vibe,
+			})),
 		};
 		return putSnapshot(deps.kv, scope, filled).then(() => filled);
 	});
 	if (!defer) return { snapshot: await fill, pendingCount: 0 };
-	defer(fill.catch((e) => console.error('[profiles] fill', e)));
+	defer(fill.catch((e) => console.error("[profiles] fill", e)));
 	return { snapshot, pendingCount: missing.length };
 }
 
@@ -250,8 +289,12 @@ async function buildProfiles(
 export async function loadProfiles(
 	deps: Deps,
 	defer?: Defer,
-	scope: Scope = 'open'
-): Promise<{ profiles: ServerProfile[]; totalCount: number; pendingCount: number }> {
+	scope: Scope = "open",
+): Promise<{
+	profiles: ServerProfile[];
+	totalCount: number;
+	pendingCount: number;
+}> {
 	const cached = await deps.kv.get(profilesKey(scope));
 	if (cached) {
 		const snapshot = JSON.parse(cached) as ProfilesSnapshot;
@@ -259,13 +302,23 @@ export async function loadProfiles(
 		if (!stale || defer) {
 			if (stale && defer)
 				defer(
-					buildProfiles(deps, scope, defer).catch((e) => console.error('[profiles] rebuild', e))
+					buildProfiles(deps, scope, defer).catch((e) =>
+						console.error("[profiles] rebuild", e),
+					),
 				);
-			return { profiles: snapshot.profiles, totalCount: snapshot.totalCount, pendingCount: 0 };
+			return {
+				profiles: snapshot.profiles,
+				totalCount: snapshot.totalCount,
+				pendingCount: 0,
+			};
 		}
 	}
 	const { snapshot, pendingCount } = await buildProfiles(deps, scope, defer);
-	return { profiles: snapshot.profiles, totalCount: snapshot.totalCount, pendingCount };
+	return {
+		profiles: snapshot.profiles,
+		totalCount: snapshot.totalCount,
+		pendingCount,
+	};
 }
 
 export interface IntentResult {
@@ -277,12 +330,16 @@ export interface IntentResult {
 async function ensureTable(
 	deps: Deps,
 	scope: Scope,
-	profiles: ServerProfile[]
+	profiles: ServerProfile[],
 ): Promise<EmbeddingTable | null> {
 	if (!deps.embedder) return null;
 	const key = tableKey(deps.embedModel ?? DEFAULT_EMBED_MODEL, scope);
 	const current = unpackTable(await deps.kv.get(key));
-	const { table, embedded } = await refreshTable(profiles, current, deps.embedder);
+	const { table, embedded } = await refreshTable(
+		profiles,
+		current,
+		deps.embedder,
+	);
 	if (embedded > 0 || !current) await deps.kv.put(key, packTable(table));
 	return table;
 }
@@ -293,8 +350,13 @@ export interface IntentOptions {
 }
 
 async function intentKey(scope: Scope, turns: string[]): Promise<string> {
-	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(turns.join('\n')));
-	const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+	const digest = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(turns.join("\n")),
+	);
+	const hex = [...new Uint8Array(digest)]
+		.map((b) => b.toString(16).padStart(2, "0"))
+		.join("");
 	return `${intentKeyPrefix(scope)}${hex}`;
 }
 
@@ -306,7 +368,7 @@ export async function readIntent(
 	turns: string[],
 	scope: Scope,
 	defer?: Defer,
-	options: IntentOptions = {}
+	options: IntentOptions = {},
 ): Promise<IntentResult> {
 	const key = await intentKey(scope, turns);
 	// 既定と違う設定（評価用）の結果は、利用者に返すキャッシュに混ぜない
@@ -330,18 +392,26 @@ export async function readIntent(
 	// 評価用: 埋め込みの類似度で候補を上位 K 件に絞る（本番は K = 0 で全サーバーを Clef に渡す。
 	// 絞ると recall@5 が 74 → 60〜69% に落ちた。src/lib/server/embed.ts）
 	const k = options.candidates ?? AFFINITY_CANDIDATES;
-	const { candidates, others } = await selectCandidates(deps, scope, turns, profiles, k);
+	const { candidates, others } = await selectCandidates(
+		deps,
+		scope,
+		turns,
+		profiles,
+		k,
+	);
 	const [intent, { outputs, failed }] = await Promise.all([
 		deps.runner(buildIntentRequest(turns)),
 		// clef-flash は A/B で recall@5 81 → 48%、しかも遅かった（平均 2.2 → 3.3 秒）ので使わない（2026-10-17）
-		runAffinity(deps.runner, buildAffinityRequests(turns, candidates))
+		runAffinity(deps.runner, buildAffinityRequests(turns, candidates)),
 	]);
 	const affinity = { ...others, ...parseAffinity(outputs, candidates) };
 	// 上位 16 件を 1 本で比べ直す再ランキングは試したが、A/B で recall@5 84 vs 83%、MRR 90 vs 89% と
 	// 誤差の範囲で、応答が 1.6 → 2.8 秒に伸びたので外した（2026-10-17、32 言葉）
 	const result: IntentResult = { answers: intent.answers, affinity };
 	if (failed === 0 && cacheable) {
-		await deps.kv.put(key, JSON.stringify(result), { expirationTtl: INTENT_TTL_SECONDS });
+		await deps.kv.put(key, JSON.stringify(result), {
+			expirationTtl: INTENT_TTL_SECONDS,
+		});
 	}
 	return result;
 }
@@ -353,14 +423,15 @@ async function selectCandidates(
 	scope: Scope,
 	turns: string[],
 	profiles: ServerProfile[],
-	k: number
+	k: number,
 ): Promise<{ candidates: ServerProfile[]; others: Record<string, number> }> {
 	if (!deps.embedder || k <= 0) return { candidates: profiles, others: {} };
 	const [table, [query]] = await Promise.all([
 		ensureTable(deps, scope, profiles),
-		deps.embedder([queryText(turns)])
+		deps.embedder([queryText(turns)]),
 	]);
-	if (!table || table.hosts.length === 0) return { candidates: profiles, others: {} };
+	if (!table || table.hosts.length === 0)
+		return { candidates: profiles, others: {} };
 	const picked = pickCandidates(query, table, k);
 	const byHost = new Map(profiles.map((p) => [p.server.host, p]));
 	const candidates = picked.candidates
@@ -372,7 +443,7 @@ async function selectCandidates(
 // トップページの例文の読み取りを、既定の範囲で温める。キャッシュが切れた例文だけ判定し、
 // 枠を使い切ったら残りは翌日に回す。Cron Triggers（wrangler.toml の crons）と /api/warm?mode=intents の両方から呼ぶ
 export async function warmIntents(
-	deps: Deps & { runner: ClefRunner }
+	deps: Deps & { runner: ClefRunner },
 ): Promise<{ warmed: number; skipped: number; scope: Scope }> {
 	const scope = scopeFor(defaultPreferences());
 	let warmed = 0;

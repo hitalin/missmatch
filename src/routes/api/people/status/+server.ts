@@ -1,10 +1,10 @@
-import { json } from '@sveltejs/kit';
-import { MEMBER_CAP } from '$lib/people';
-import { listMembers, readMember } from '$lib/server/members';
-import { misskeyApi } from '$lib/server/misskey';
-import { peopleDeps } from '$lib/server/people';
-import { sessionFromCookies } from '$lib/server/session';
-import type { RequestHandler } from './$types';
+import { json } from "@sveltejs/kit";
+import { MEMBER_CAP } from "$lib/people";
+import { listMembers, readMember } from "$lib/server/members";
+import { misskeyApi } from "$lib/server/misskey";
+import { peopleDeps } from "$lib/server/people";
+import { sessionFromCookies } from "$lib/server/session";
+import type { RequestHandler } from "./$types";
 
 // 人モードの入口の状態: 人数とアバター列、自分の参加、同意画面に要る本人の設定、フォローの権限があるか
 export const GET: RequestHandler = async ({ cookies, platform }) => {
@@ -21,7 +21,12 @@ export const GET: RequestHandler = async ({ cookies, platform }) => {
 		if (session?.token) {
 			me = await readMember(deps.kv, session.user.host, session.user.id);
 			if (!me) {
-				const i = (await misskeyApi(session.user.host, 'i', {}, session.token)) as {
+				const i = (await misskeyApi(
+					session.user.host,
+					"i",
+					{},
+					session.token,
+				)) as {
 					preventAiLearning?: boolean;
 				};
 				self = { preventAiLearning: i.preventAiLearning === true };
@@ -33,10 +38,10 @@ export const GET: RequestHandler = async ({ cookies, platform }) => {
 			avatars,
 			me,
 			self,
-			canFollow: session?.scope === 'follow' && !!session.token
+			canFollow: session?.scope === "follow" && !!session.token,
 		});
 	} catch (e) {
-		console.error('[people/status]', e);
-		return json({ error: 'failed' }, { status: 502 });
+		console.error("[people/status]", e);
+		return json({ error: "failed" }, { status: 502 });
 	}
 };

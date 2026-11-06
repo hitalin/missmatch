@@ -1,10 +1,10 @@
 // open: 誰でも登録できる / approval: 申請して承認 / invite: 既存ユーザーの招待が要る / closed: 新規登録停止中
-export type Registration = 'open' | 'approval' | 'invite' | 'closed';
+export type Registration = "open" | "approval" | "invite" | "closed";
 export const REGISTRATION_LABELS: Record<Registration, string> = {
-	open: '登録受付中',
-	approval: '承認制',
-	invite: '招待制',
-	closed: '登録停止中'
+	open: "登録受付中",
+	approval: "承認制",
+	invite: "招待制",
+	closed: "登録停止中",
 };
 
 // joinmisskey から正規化したサーバー情報
@@ -29,7 +29,7 @@ export interface ServerInfo {
 	gtlAvailable: boolean; // グローバル TL が有効か
 	driveCapacityMb: number | null; // 一般ユーザーのドライブ容量
 	adsEnabled: boolean; // 広告が表示されるか
-	noteSearchableScope: 'global' | 'local' | null; // 投稿がどこから検索されうるか
+	noteSearchableScope: "global" | "local" | null; // 投稿がどこから検索されうるか
 	noteSearch: boolean; // 一般ユーザーがノートを検索できる
 	translator: boolean; // 翻訳機能が有効で、一般ユーザーも使える
 	chat: boolean; // チャットが使える
@@ -43,40 +43,40 @@ export interface ServerInfo {
 // Clef に判定させるジャンル。軸ごとに独立した確率なので、複数が同時に高くてよい。
 // 区分は登録可能な日本語サーバー 97 件の説明文に実在するコンセプトから選んでいる（docs/REQUIREMENTS.md F3）
 export const GENRES = [
-	'general',
-	'diary',
-	'illust',
-	'writing',
-	'music',
-	'making',
-	'tech',
-	'game',
-	'anime',
-	'fandom',
-	'vr',
-	'food',
-	'animal',
-	'vent',
-	'niche'
+	"general",
+	"diary",
+	"illust",
+	"writing",
+	"music",
+	"making",
+	"tech",
+	"game",
+	"anime",
+	"fandom",
+	"vr",
+	"food",
+	"animal",
+	"vent",
+	"niche",
 ] as const;
 export type Genre = (typeof GENRES)[number];
 
 export const GENRE_LABELS: Record<Genre, string> = {
-	general: '雑談',
-	diary: '日記・ひとりごと',
-	illust: 'イラスト・漫画を描く',
-	writing: '小説・文章',
-	music: '音楽・歌',
-	making: 'ものづくり・制作',
-	tech: '技術・IT',
-	game: 'ゲーム',
-	anime: 'アニメ・漫画',
-	fandom: '推し活・ファン',
-	vr: 'VRChat・メタバース',
-	food: '食べ物・お酒',
-	animal: '動物・ペット',
-	vent: '愚痴・弱音',
-	niche: '特定テーマ'
+	general: "雑談",
+	diary: "日記・ひとりごと",
+	illust: "イラスト・漫画を描く",
+	writing: "小説・文章",
+	music: "音楽・歌",
+	making: "ものづくり・制作",
+	tech: "技術・IT",
+	game: "ゲーム",
+	anime: "アニメ・漫画",
+	fandom: "推し活・ファン",
+	vr: "VRChat・メタバース",
+	food: "食べ物・お酒",
+	animal: "動物・ペット",
+	vent: "愚痴・弱音",
+	niche: "特定テーマ",
 };
 
 // Clef の判定結果（確率はすべて 0..1）

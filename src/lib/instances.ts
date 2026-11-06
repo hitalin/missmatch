@@ -1,8 +1,9 @@
-import type { Registration, ServerInfo } from './types';
+import type { Registration, ServerInfo } from "./types";
 
-export const JOINMISSKEY_API = 'https://instanceapp.misskey.page/instances.json';
+export const JOINMISSKEY_API =
+	"https://instanceapp.misskey.page/instances.json";
 // joinmisskey が軽量化して配っている画像。各サーバー本体に取りに行かずに済む
-const JOINMISSKEY_ASSETS = 'https://instanceapp.misskey.page';
+const JOINMISSKEY_ASSETS = "https://instanceapp.misskey.page";
 
 // joinmisskey の instances.json の必要部分だけ
 export interface JoinMisskeyInstance {
@@ -66,7 +67,7 @@ export function versionToMonths(version: string | undefined): number | null {
 
 export function monthsBehind(
 	version: string | undefined,
-	latest: string | undefined
+	latest: string | undefined,
 ): number | null {
 	const a = versionToMonths(version);
 	const b = versionToMonths(latest);
@@ -75,13 +76,13 @@ export function monthsBehind(
 
 export function stripHtml(text: string): string {
 	return text
-		.replace(/<br\s*\/?>/gi, ' ')
-		.replace(/<[^>]+>/g, ' ')
-		.replace(/&nbsp;/g, ' ')
-		.replace(/&amp;/g, '&')
-		.replace(/&lt;/g, '<')
-		.replace(/&gt;/g, '>')
-		.replace(/\s+/g, ' ')
+		.replace(/<br\s*\/?>/gi, " ")
+		.replace(/<[^>]+>/g, " ")
+		.replace(/&nbsp;/g, " ")
+		.replace(/&amp;/g, "&")
+		.replace(/&lt;/g, "<")
+		.replace(/&gt;/g, ">")
+		.replace(/\s+/g, " ")
 		.trim();
 }
 
@@ -97,7 +98,8 @@ const UNDER = /(\d{1,2})歳未満/g;
 const FORBID_CUE =
 	/禁止|禁ず|禁じ|できません|出来ません|できない|お断り|不可|ご遠慮|いただけません|だめ|ダメ|非推奨/;
 // 禁止事項の列挙（「18歳未満の者による利用。」）は、文の後ろに禁止の語が無くても制限とみなす
-const UNDER_USE = /(\d{1,2})歳未満(?:の者|の方|の人)?による(?:本?サービスの)?(?:利用|登録)/g;
+const UNDER_USE =
+	/(\d{1,2})歳未満(?:の者|の方|の人)?による(?:本?サービスの)?(?:利用|登録)/g;
 const MINOR_FORBID =
 	/未成年(?:者)?(?:ノ|の|は)?[^。\n]{0,8}?(?:登録|利用|入村|参加)[^。\n]{0,10}?(?:禁|できません|出来ません|不可|お断り)/;
 const NOT_ADULT = /成人に満たない|成人(?:の方)?(?:のみ|限定)/;
@@ -107,15 +109,21 @@ const PLUS_18 = /(?:^|[^r\-\d])18\+/;
 const sane = (n: number) => n >= 10 && n <= 25;
 
 export function inferMinAge(text: string): number | null {
-	const normalized = text.normalize('NFKC').toLowerCase();
+	const normalized = text.normalize("NFKC").toLowerCase();
 	const ages: number[] = [];
 	for (const m of normalized.matchAll(UNDER_USE)) ages.push(Number(m[1]));
 	for (const clause of normalized.split(/[。．!?！？\n]/)) {
 		if (CONTENT_WORDS.test(clause)) continue;
 		if (AT_LEAST_CUE.test(clause))
 			for (const m of clause.matchAll(AT_LEAST)) ages.push(Number(m[1]));
-		if (FORBID_CUE.test(clause)) for (const m of clause.matchAll(UNDER)) ages.push(Number(m[1]));
-		if (MINOR_FORBID.test(clause) || NOT_ADULT.test(clause) || PLUS_18.test(clause)) ages.push(18);
+		if (FORBID_CUE.test(clause))
+			for (const m of clause.matchAll(UNDER)) ages.push(Number(m[1]));
+		if (
+			MINOR_FORBID.test(clause) ||
+			NOT_ADULT.test(clause) ||
+			PLUS_18.test(clause)
+		)
+			ages.push(18);
 		if (NOT_SCHOOL.test(clause)) ages.push(15);
 		if (SCHOOL_UP.test(clause)) ages.push(12);
 	}
@@ -128,27 +136,32 @@ function allText(instance: JoinMisskeyInstance): string {
 		instance.name,
 		instance.description,
 		instance.meta?.description,
-		...(instance.meta?.serverRules ?? [])
+		...(instance.meta?.serverRules ?? []),
 	]
 		.filter((t): t is string => Boolean(t))
 		.map(stripHtml)
-		.join('\n') // ルールの区切りを文の区切りとして残す（年齢の判定が文ごとに読む）
+		.join("\n") // ルールの区切りを文の区切りとして残す（年齢の判定が文ごとに読む）
 		.toLowerCase();
 }
 
 // 招待制かどうかは公開情報に直接のフラグが無い。一般ユーザーが招待コードを発行できる設定か、
 // 説明文に招待の案内があれば招待制、そうでなければ単なる登録停止中とみなす
 export function inferRegistration(instance: JoinMisskeyInstance): Registration {
-	const open = instance.nodeinfo?.openRegistrations ?? instance.meta?.disableRegistration !== true;
-	if (open) return instance.meta?.approvalRequiredForSignup === true ? 'approval' : 'open';
-	if (instance.meta?.policies?.canInvite === true) return 'invite';
-	if (/招待|invite/.test(allText(instance))) return 'invite';
-	return 'closed';
+	const open =
+		instance.nodeinfo?.openRegistrations ??
+		instance.meta?.disableRegistration !== true;
+	if (open)
+		return instance.meta?.approvalRequiredForSignup === true
+			? "approval"
+			: "open";
+	if (instance.meta?.policies?.canInvite === true) return "invite";
+	if (/招待|invite/.test(allText(instance))) return "invite";
+	return "closed";
 }
 
 function hostOf(url: string): string {
 	try {
-		return url.includes('://') ? new URL(url).hostname : url.replace(/\/$/, '');
+		return url.includes("://") ? new URL(url).hostname : url.replace(/\/$/, "");
 	} catch {
 		return url;
 	}
@@ -156,30 +169,36 @@ function hostOf(url: string): string {
 
 export function normalizeInstance(
 	instance: JoinMisskeyInstance,
-	latestVersion?: string
+	latestVersion?: string,
 ): ServerInfo | null {
 	if (!instance.isAlive) return null;
 	const host = hostOf(instance.url);
 	const meta = instance.meta;
-	const repository = (instance.nodeinfo?.software?.repository ?? meta?.repositoryUrl ?? '').trim();
+	const repository = (
+		instance.nodeinfo?.software?.repository ??
+		meta?.repositoryUrl ??
+		""
+	).trim();
 	const scope = meta?.noteSearchableScope;
 	const policies = meta?.policies;
 
 	let iconUrl = instance.iconUrl ?? meta?.iconUrl ?? null;
-	if (iconUrl && !iconUrl.startsWith('http')) {
-		iconUrl = `https://${host}${iconUrl.startsWith('/') ? '' : '/'}${iconUrl}`;
+	if (iconUrl && !iconUrl.startsWith("http")) {
+		iconUrl = `https://${host}${iconUrl.startsWith("/") ? "" : "/"}${iconUrl}`;
 	}
-	if (instance.icon) iconUrl = `${JOINMISSKEY_ASSETS}/instance-icons/${host}.webp`;
+	if (instance.icon)
+		iconUrl = `${JOINMISSKEY_ASSETS}/instance-icons/${host}.webp`;
 	const bannerUrl = instance.banner
 		? `${JOINMISSKEY_ASSETS}/instance-banners/${host}.webp`
 		: instance.background
 			? `${JOINMISSKEY_ASSETS}/instance-backgrounds/${host}.webp`
 			: null;
-	const themeColor = /^#[0-9a-f]{6}$/i.test(meta?.themeColor ?? '')
+	const themeColor = /^#[0-9a-f]{6}$/i.test(meta?.themeColor ?? "")
 		? (meta?.themeColor as string)
 		: null;
 
-	const description = instance.description ?? instance.meta?.description ?? null;
+	const description =
+		instance.description ?? instance.meta?.description ?? null;
 
 	return {
 		host,
@@ -191,36 +210,45 @@ export function normalizeInstance(
 		usersCount: instance.nodeinfo?.usage?.users?.total ?? null,
 		dru15: instance.dru15 ?? null,
 		npd15: instance.npd15 ?? null,
-		softwareName: instance.nodeinfo?.software?.name ?? 'misskey',
-		softwareVersion: instance.nodeinfo?.software?.version ?? '',
-		versionMonthsBehind: monthsBehind(instance.nodeinfo?.software?.version, latestVersion),
+		softwareName: instance.nodeinfo?.software?.name ?? "misskey",
+		softwareVersion: instance.nodeinfo?.software?.version ?? "",
+		versionMonthsBehind: monthsBehind(
+			instance.nodeinfo?.software?.version,
+			latestVersion,
+		),
 		// リポジトリ不明は本家扱いにしない（フォークの可能性を残す）
 		officialMisskey: OFFICIAL_REPO.test(repository),
 		registration: inferRegistration(instance),
 		emailRequired: instance.meta?.emailRequiredForSignup === true,
 		minAge: inferMinAge(allText(instance)),
-		ltlAvailable: meta?.policies?.ltlAvailable ?? meta?.features?.localTimeline ?? true,
-		gtlAvailable: meta?.policies?.gtlAvailable ?? meta?.features?.globalTimeline ?? true,
+		ltlAvailable:
+			meta?.policies?.ltlAvailable ?? meta?.features?.localTimeline ?? true,
+		gtlAvailable:
+			meta?.policies?.gtlAvailable ?? meta?.features?.globalTimeline ?? true,
 		driveCapacityMb: meta?.policies?.driveCapacityMb ?? null,
 		adsEnabled: (meta?.notesPerOneAd ?? 0) > 0,
-		noteSearchableScope: scope === 'global' || scope === 'local' ? scope : null,
+		noteSearchableScope: scope === "global" || scope === "local" ? scope : null,
 		// 機能はロールのポリシー（一般ユーザー）で見る。書いていなければ「ない」とみなす
 		noteSearch: policies?.canSearchNotes === true,
-		translator: meta?.translatorAvailable === true && policies?.canUseTranslator !== false,
-		chat: policies?.chatAvailability === 'available',
+		translator:
+			meta?.translatorAvailable === true &&
+			policies?.canUseTranslator !== false,
+		chat: policies?.chatAvailability === "available",
 		videoUpload: (policies?.uploadableFileTypes ?? []).some(
-			(t) => t === '*/*' || t.startsWith('video/')
+			(t) => t === "*/*" || t.startsWith("video/"),
 		),
 		hasTos: !!meta?.tosUrl?.trim(),
 		hasPrivacyPolicy: !!meta?.privacyPolicyUrl?.trim(),
 		serverRules: meta?.serverRules ?? [],
-		langs: instance.langs ?? []
+		langs: instance.langs ?? [],
 	};
 }
 
-export async function fetchServers(fetchFn: typeof fetch = fetch): Promise<ServerInfo[]> {
+export async function fetchServers(
+	fetchFn: typeof fetch = fetch,
+): Promise<ServerInfo[]> {
 	const res = await fetchFn(JOINMISSKEY_API, {
-		headers: { 'User-Agent': 'missmatch/1.0 (Misskey server finder)' }
+		headers: { "User-Agent": "missmatch/1.0 (Misskey server finder)" },
 	});
 	if (!res.ok) throw new Error(`joinmisskey API error: ${res.status}`);
 	const data = (await res.json()) as JoinMisskeyResponse;

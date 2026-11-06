@@ -1,11 +1,11 @@
-import { runAffinity } from '$lib/intent';
+import { runAffinity } from "$lib/intent";
 import {
 	type HiddenKind,
 	type Member,
 	PEOPLE_EXAMPLES,
 	type Trait,
-	visibleTraits
-} from '$lib/people';
+	visibleTraits,
+} from "$lib/people";
 import {
 	type Badges,
 	type DeckFilters,
@@ -14,27 +14,27 @@ import {
 	pickDeck,
 	type Relation,
 	rankCandidates,
-	rationSize
-} from '$lib/people-deck';
+	rationSize,
+} from "$lib/people-deck";
 import {
 	buildPeopleAffinityRequests,
 	buildPeopleIntentRequest,
 	type PeopleIntent,
 	type PersonState,
 	parsePeopleAffinity,
-	parsePeopleIntent
-} from '$lib/people-intent';
-import { cleanNoteText } from '$lib/sample';
-import type { Genre } from '$lib/types';
-import type { ClefInput } from '$lib/vibe';
+	parsePeopleIntent,
+} from "$lib/people-intent";
+import { cleanNoteText } from "$lib/sample";
+import type { Genre } from "$lib/types";
+import type { ClefInput } from "$lib/vibe";
 import {
 	listMembers,
 	type MemberKv,
 	type PeopleDeps,
 	readMemberToken,
-	updateMember
-} from './members';
-import type { MisskeyApiError } from './misskey';
+	updateMember,
+} from "./members";
+import type { MisskeyApiError } from "./misskey";
 
 // デッキ・フォロー・マッチ・通報（docs/PEOPLE.md v6.4 §4・§4a・§5）。
 // 相手のサーバーへ未認証で行かない。関係と bio は閲覧者本人のサーバーの users/show（userIds バッチ）で読み、
@@ -42,7 +42,7 @@ import type { MisskeyApiError } from './misskey';
 export async function cardFor(
 	deps: PeopleDeps,
 	viewer: Viewer,
-	acct: string
+	acct: string,
 ): Promise<{ card: Card; relation: Relation } | null> {
 	const m = await findMember(deps.kv, acct);
 	if (!m || m.hidden) return null;
@@ -53,9 +53,12 @@ export async function cardFor(
 	const badges: Badges = {
 		followsYou: d.isFollowed,
 		common: 0,
-		sameHost: m.host === viewer.member.host
+		sameHost: m.host === viewer.member.host,
 	};
-	return { card: toCard(m, d, badges, (deps.now ?? Date.now)()), relation: relationOf(d) };
+	return {
+		card: toCard(m, d, badges, (deps.now ?? Date.now)()),
+		relation: relationOf(d),
+	};
 }
 
 // 代表ノートは相手本人のトークンで相手のサーバーから読む
@@ -92,7 +95,8 @@ const REPORTS_PER_DAY = 10;
 const REPORTER_SENIORITY_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_FOLLOWERS = 2000;
 
-const resolveKey = (myHost: string, acct: string) => `resolve:v1:${myHost}:${acct}`;
+const resolveKey = (myHost: string, acct: string) =>
+	`resolve:v1:${myHost}:${acct}`;
 const followingKey = (m: Member) => `following:v1:${m.host}:${m.userId}`;
 const dateOf = (now: number) => new Date(now).toISOString().slice(0, 10);
 const hourOf = (now: number) => new Date(now).toISOString().slice(0, 13);
@@ -103,7 +107,7 @@ const avatarUrlOf = (host: string, username: string) =>
 async function resolveIds(
 	deps: PeopleDeps,
 	viewer: Viewer,
-	accts: string[]
+	accts: string[],
 ): Promise<Map<string, string>> {
 	const myHost = viewer.member.host;
 	const ids = new Map<string, string>();
@@ -115,21 +119,24 @@ async function resolveIds(
 	}
 	const todo = missing.slice(0, RESOLVE_PER_REQUEST);
 	const resolveOne = async (acct: string) => {
-		const [username, host] = acct.split('@');
+		const [username, host] = acct.split("@");
 		try {
 			const u = (await deps.api(
 				myHost,
-				'users/show',
+				"users/show",
 				{ username, host: host === myHost ? null : host },
-				viewer.token
+				viewer.token,
 			)) as { id: string };
 			ids.set(acct, u.id);
-			await deps.kv.put(resolveKey(myHost, acct), u.id, { expirationTtl: RESOLVE_TTL_SECONDS });
+			await deps.kv.put(resolveKey(myHost, acct), u.id, {
+				expirationTtl: RESOLVE_TTL_SECONDS,
+			});
 		} catch (e) {
-			console.error('[people] resolve', acct, (e as Error).message);
+			console.error("[people] resolve", acct, (e as Error).message);
 		}
 	};
-	for (let i = 0; i < todo.length; i += 6) await Promise.all(todo.slice(i, i + 6).map(resolveOne));
+	for (let i = 0; i < todo.length; i += 6)
+		await Promise.all(todo.slice(i, i + 6).map(resolveOne));
 	return ids;
 }
 
@@ -155,16 +162,16 @@ interface Detailed {
 async function fetchDetailed(
 	deps: PeopleDeps,
 	viewer: Viewer,
-	ids: string[]
+	ids: string[],
 ): Promise<Map<string, Detailed>> {
 	const out = new Map<string, Detailed>();
 	for (let i = 0; i < ids.length; i += 100) {
 		const chunk = ids.slice(i, i + 100);
 		const users = (await deps.api(
 			viewer.member.host,
-			'users/show',
+			"users/show",
 			{ userIds: chunk },
-			viewer.token
+			viewer.token,
 		)) as Detailed[];
 		for (const u of users) out.set(u.id, u);
 	}
@@ -179,16 +186,16 @@ const toCard = (m: Member, d: Detailed, badges: Badges, now: number): Card => ({
 	bannerUrl: d.bannerUrl ?? null,
 	chips: m.chips,
 	badges,
-	description: cleanNoteText(d.description ?? ''),
+	description: cleanNoteText(d.description ?? ""),
 	fields: (d.fields ?? []).slice(0, 4),
 	pinned: (d.pinnedNotes ?? [])
-		.map((n) => cleanNoteText(n.text ?? ''))
+		.map((n) => cleanNoteText(n.text ?? ""))
 		.filter((t) => t.length > 0)
 		.slice(0, 2),
 	noteIds: m.profileOnly ? [] : m.noteIds,
 	profileOnly: m.profileOnly,
 	isLocked: d.isLocked,
-	traits: visibleTraits(m, now)
+	traits: visibleTraits(m, now),
 });
 const relationOf = (d: Detailed): Relation => ({
 	isFollowing: d.isFollowing,
@@ -196,10 +203,13 @@ const relationOf = (d: Detailed): Relation => ({
 	hasPendingFollowRequestFromYou: d.hasPendingFollowRequestFromYou,
 	isBlocking: d.isBlocking,
 	isBlocked: d.isBlocked,
-	isMuted: d.isMuted
+	isMuted: d.isMuted,
 });
 
-async function followingOf(kv: MemberKv, members: Member[]): Promise<Record<string, string[]>> {
+async function followingOf(
+	kv: MemberKv,
+	members: Member[],
+): Promise<Record<string, string[]>> {
 	const out: Record<string, string[]> = {};
 	for (const m of members) {
 		if (!m.followingPublic) continue;
@@ -213,24 +223,28 @@ const AFFINITY_CANDIDATES = 48; // 言葉で絞るとき Clef に渡す上限（
 const PEOPLE_INTENT_TTL_SECONDS = 60 * 60 * 24 * 7;
 
 // 言葉 → 希望（話題 15 軸・会話の型・夜型・投稿量・拒否）。言葉ごとに 1 回で、7 日使い回す
-export const INTENT_MODEL: ClefInput['model'] = 'clef';
+export const INTENT_MODEL: ClefInput["model"] = "clef";
 export async function readPeopleIntent(
 	deps: PeopleDeps,
 	turns: string[],
-	options: { fresh?: boolean; model?: ClefInput['model'] } = {} // 評価用: キャッシュを読まず判定し直す / モデルを替える
+	options: { fresh?: boolean; model?: ClefInput["model"] } = {}, // 評価用: キャッシュを読まず判定し直す / モデルを替える
 ): Promise<PeopleIntent> {
-	const key = `pintent:v1:${await sha(turns.join('\n'))}`;
+	const key = `pintent:v1:${await sha(turns.join("\n"))}`;
 	const cached = options.fresh ? null : await deps.kv.get(key);
 	if (cached) return JSON.parse(cached) as PeopleIntent;
-	const out = await deps.runner(buildPeopleIntentRequest(turns, options.model ?? INTENT_MODEL));
+	const out = await deps.runner(
+		buildPeopleIntentRequest(turns, options.model ?? INTENT_MODEL),
+	);
 	const intent = parsePeopleIntent(out.answers);
-	await deps.kv.put(key, JSON.stringify(intent), { expirationTtl: PEOPLE_INTENT_TTL_SECONDS });
+	await deps.kv.put(key, JSON.stringify(intent), {
+		expirationTtl: PEOPLE_INTENT_TTL_SECONDS,
+	});
 	return intent;
 }
 
 // 例文の希望の読み取りを 1 日 1 回温める（切れた分だけ。例文クリックを待たせない）
 export async function warmPeopleIntents(
-	deps: PeopleDeps
+	deps: PeopleDeps,
 ): Promise<{ warmed: number; skipped: number }> {
 	let warmed = 0;
 	let skipped = 0;
@@ -246,8 +260,13 @@ export async function warmPeopleIntents(
 }
 
 async function sha(text: string): Promise<string> {
-	const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-	return [...new Uint8Array(d).slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('');
+	const d = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(text),
+	);
+	return [...new Uint8Array(d).slice(0, 12)]
+		.map((b) => b.toString(16).padStart(2, "0"))
+		.join("");
 }
 
 export async function buildDeck(
@@ -260,23 +279,26 @@ export async function buildDeck(
 		passed?: string[];
 		filters?: DeckFilters; // 探す側の条件
 		rand?: () => number;
-	} = {}
+	} = {},
 ): Promise<{ cards: Card[]; count: number; refused: boolean }> {
 	const me = viewer.member;
 	const all = (await listMembers(deps.kv)).filter((m) => !m.hidden);
 	// 言葉があれば希望に読む。Misskey への往復（解決・関係）と独立なので並べて走らせ、断る言葉なら結果を捨てる
-	const intentPromise = turns.length > 0 ? readPeopleIntent(deps, turns) : Promise.resolve(null);
+	const intentPromise =
+		turns.length > 0 ? readPeopleIntent(deps, turns) : Promise.resolve(null);
 	intentPromise.catch(() => {}); // 先に Misskey 側が落ちても未処理の reject にしない
 	const byAcct = new Map(all.map((m) => [m.acct, m]));
 	const pick = (accts: string[] | undefined) =>
 		(accts ?? []).map((a) => byAcct.get(a)).filter((m): m is Member => !!m);
 	const liked = pick(options.liked);
 	const passed = pick(options.passed);
-	const candidates = all.filter((m) => m.acct !== me.acct && !exclude.has(m.acct));
+	const candidates = all.filter(
+		(m) => m.acct !== me.acct && !exclude.has(m.acct),
+	);
 	const ids = await resolveIds(
 		deps,
 		viewer,
-		candidates.map((m) => m.acct)
+		candidates.map((m) => m.acct),
 	);
 	const detailed = await fetchDetailed(deps, viewer, [...ids.values()]);
 	const intent = await intentPromise;
@@ -296,11 +318,18 @@ export async function buildDeck(
 			followersCount: d.followersCount,
 			followingCount: d.followingCount,
 			updatedAt: d.updatedAt ? Date.parse(d.updatedAt) : null,
-			isLocked: d.isLocked
+			isLocked: d.isLocked,
 		};
 	}
 	const now = (deps.now ?? Date.now)();
-	const rankOptions = { intent, liked, passed, details, now, filters: options.filters };
+	const rankOptions = {
+		intent,
+		liked,
+		passed,
+		details,
+		now,
+		filters: options.filters,
+	};
 	let ranked = rankCandidates(me, resolved, relations, following, rankOptions);
 	let refused = false;
 	if (intent && ranked.length > 0) {
@@ -311,48 +340,55 @@ export async function buildDeck(
 			return {
 				acct: m.acct,
 				name: m.name,
-				description: cleanNoteText(d.description ?? ''),
+				description: cleanNoteText(d.description ?? ""),
 				pinned: (d.pinnedNotes ?? [])
-					.map((n) => cleanNoteText(n.text ?? ''))
+					.map((n) => cleanNoteText(n.text ?? ""))
 					.filter((t) => t.length > 0),
 				chips: m.chips,
 				topics: m.estimate?.genre ?? {},
 				replyRatio: m.estimate?.replyRatio,
 				notesPerDay: m.estimate?.notesPerDay,
-				nightRatio: m.estimate?.nightRatio
+				nightRatio: m.estimate?.nightRatio,
 			};
 		});
-		const key = `intent:people:v2:${await sha(turns.join('\n'))}:${await sha(top.map((r) => `${r.member.acct}:${r.member.estimate?.at ?? 0}`).join(','))}`;
-		let result: { refused: boolean; affinity: Record<string, number> } | null = null;
+		const key = `intent:people:v2:${await sha(turns.join("\n"))}:${await sha(top.map((r) => `${r.member.acct}:${r.member.estimate?.at ?? 0}`).join(","))}`;
+		let result: { refused: boolean; affinity: Record<string, number> } | null =
+			null;
 		const cached = await deps.kv.get(key);
 		if (cached) result = JSON.parse(cached) as typeof result;
 		if (!result) {
 			const { outputs, failed } = await runAffinity(
 				deps.runner,
-				buildPeopleAffinityRequests(turns, people)
+				buildPeopleAffinityRequests(turns, people),
 			);
 			result = parsePeopleAffinity(
 				outputs,
-				people.map((p) => p.acct)
+				people.map((p) => p.acct),
 			);
 			if (failed === 0)
 				await deps.kv.put(key, JSON.stringify(result), {
-					expirationTtl: PEOPLE_INTENT_TTL_SECONDS
+					expirationTtl: PEOPLE_INTENT_TTL_SECONDS,
 				});
 		}
 		refused = result.refused;
 		if (!refused) {
 			ranked = rankCandidates(me, resolved, relations, following, {
 				...rankOptions,
-				fit: result.affinity
+				fit: result.affinity,
 			});
 		}
 	}
 	const picked = refused
 		? []
-		: pickDeck(ranked, (r) => r.member.host, rationSize(all.length), 4, options.rand);
+		: pickDeck(
+				ranked,
+				(r) => r.member.host,
+				rationSize(all.length),
+				4,
+				options.rand,
+			);
 	const cards: Card[] = picked.map(({ member: m, badges }) =>
-		toCard(m, detailed.get(ids.get(m.acct) as string) as Detailed, badges, now)
+		toCard(m, detailed.get(ids.get(m.acct) as string) as Detailed, badges, now),
 	);
 	return { cards, count: all.length, refused };
 }
@@ -360,15 +396,28 @@ export async function buildDeck(
 // 代表ノートは相手本人のトークンで相手のサーバーから（未認証で見せないサーバーでも取れる）
 export async function representativeNotes(
 	deps: PeopleDeps,
-	member: Member
-): Promise<{ id: string; text: string; createdAt: string; reactions: number; url: string }[]> {
+	member: Member,
+): Promise<
+	{
+		id: string;
+		text: string;
+		createdAt: string;
+		reactions: number;
+		url: string;
+	}[]
+> {
 	if (member.profileOnly || member.noteIds.length === 0) return [];
 	const token = await readMemberToken(deps, member.host, member.userId);
 	if (!token) return [];
 	const out = [];
 	for (const id of member.noteIds) {
 		try {
-			const n = (await deps.api(member.host, 'notes/show', { noteId: id }, token)) as {
+			const n = (await deps.api(
+				member.host,
+				"notes/show",
+				{ noteId: id },
+				token,
+			)) as {
 				id: string;
 				text: string | null;
 				createdAt: string;
@@ -376,57 +425,62 @@ export async function representativeNotes(
 			};
 			out.push({
 				id: n.id,
-				text: cleanNoteText(n.text ?? ''),
+				text: cleanNoteText(n.text ?? ""),
 				createdAt: n.createdAt,
 				reactions: Object.values(n.reactions ?? {}).reduce((s, v) => s + v, 0),
-				url: `https://${member.host}/notes/${n.id}`
+				url: `https://${member.host}/notes/${n.id}`,
 			});
 		} catch (e) {
-			console.error('[people] note', member.acct, id, (e as Error).message); // 消えたノートは飛ばす
+			console.error("[people] note", member.acct, id, (e as Error).message); // 消えたノートは飛ばす
 		}
 	}
 	return out;
 }
 
 async function findMember(kv: MemberKv, acct: string): Promise<Member | null> {
-	const [username, host] = acct.split('@');
+	const [username, host] = acct.split("@");
 	const members = await listMembers(kv, `member:v1:${host}:`);
 	return members.find((m) => m.username.toLowerCase() === username) ?? null;
 }
 
 export type FollowResult =
 	| { ok: true; pending: boolean }
-	| { ok: false; reason: 'cooldown' | 'rate' | 'blocked' | 'unknown' | 'failed' };
+	| {
+			ok: false;
+			reason: "cooldown" | "rate" | "blocked" | "unknown" | "failed";
+	  };
 
 export async function followAcct(
 	deps: PeopleDeps,
 	viewer: Viewer,
-	acct: string
+	acct: string,
 ): Promise<FollowResult> {
 	const now = (deps.now ?? Date.now)();
 	const me = viewer.member;
 	const cooldown = `follow:v1:${me.acct}:${acct}`;
-	if (await deps.kv.get(cooldown)) return { ok: false, reason: 'cooldown' };
+	if (await deps.kv.get(cooldown)) return { ok: false, reason: "cooldown" };
 	const rateKey = `followrate:v1:${me.acct}:${hourOf(now)}`;
 	const used = Number(await deps.kv.get(rateKey)) || 0;
-	if (used >= FOLLOWS_PER_HOUR) return { ok: false, reason: 'rate' };
+	if (used >= FOLLOWS_PER_HOUR) return { ok: false, reason: "rate" };
 	const target = await findMember(deps.kv, acct);
-	if (!target) return { ok: false, reason: 'unknown' };
+	if (!target) return { ok: false, reason: "unknown" };
 	const ids = await resolveIds(deps, viewer, [acct]);
 	const id = ids.get(acct);
-	if (!id) return { ok: false, reason: 'failed' };
+	if (!id) return { ok: false, reason: "failed" };
 	const [d] = [...(await fetchDetailed(deps, viewer, [id])).values()];
 	try {
-		await deps.api(me.host, 'following/create', { userId: id }, viewer.token);
+		await deps.api(me.host, "following/create", { userId: id }, viewer.token);
 	} catch (e) {
 		const code = (e as { code?: string }).code ?? (e as Error).message;
-		if (code === 'BLOCKED' || (e as MisskeyApiError).code === 'BLOCKED')
-			return { ok: false, reason: 'blocked' };
-		return { ok: false, reason: 'failed' };
+		if (code === "BLOCKED" || (e as MisskeyApiError).code === "BLOCKED")
+			return { ok: false, reason: "blocked" };
+		return { ok: false, reason: "failed" };
 	}
 	await Promise.all([
-		deps.kv.put(cooldown, String(now), { expirationTtl: FOLLOW_COOLDOWN_SECONDS }),
-		deps.kv.put(rateKey, String(used + 1), { expirationTtl: 60 * 60 * 2 })
+		deps.kv.put(cooldown, String(now), {
+			expirationTtl: FOLLOW_COOLDOWN_SECONDS,
+		}),
+		deps.kv.put(rateKey, String(used + 1), { expirationTtl: 60 * 60 * 2 }),
 	]);
 	return { ok: true, pending: d?.isLocked === true };
 }
@@ -435,23 +489,24 @@ export async function followAcct(
 export async function unfollowAcct(
 	deps: PeopleDeps,
 	viewer: Viewer,
-	acct: string
-): Promise<{ ok: true } | { ok: false; reason: 'too-late' | 'failed' }> {
+	acct: string,
+): Promise<{ ok: true } | { ok: false; reason: "too-late" | "failed" }> {
 	const now = (deps.now ?? Date.now)();
 	const me = viewer.member;
 	const at = Number(await deps.kv.get(`follow:v1:${me.acct}:${acct}`));
-	if (!at || now - at > UNDO_WINDOW_MS) return { ok: false, reason: 'too-late' };
+	if (!at || now - at > UNDO_WINDOW_MS)
+		return { ok: false, reason: "too-late" };
 	const id = (await resolveIds(deps, viewer, [acct])).get(acct);
-	if (!id) return { ok: false, reason: 'failed' };
+	if (!id) return { ok: false, reason: "failed" };
 	const [d] = [...(await fetchDetailed(deps, viewer, [id])).values()];
 	try {
 		const endpoint =
 			d?.hasPendingFollowRequestFromYou || d?.isLocked
-				? 'following/requests/cancel'
-				: 'following/delete';
+				? "following/requests/cancel"
+				: "following/delete";
 		await deps.api(me.host, endpoint, { userId: id }, viewer.token);
 	} catch {
-		return { ok: false, reason: 'failed' };
+		return { ok: false, reason: "failed" };
 	}
 	await deps.kv.delete(`follow:v1:${me.acct}:${acct}`);
 	return { ok: true };
@@ -461,7 +516,7 @@ export async function unfollowAcct(
 export async function relationsFor(
 	deps: PeopleDeps,
 	viewer: Viewer,
-	accts: string[]
+	accts: string[],
 ): Promise<Record<string, Relation>> {
 	const ids = await resolveIds(deps, viewer, accts);
 	const detailed = await fetchDetailed(deps, viewer, [...ids.values()]);
@@ -474,54 +529,64 @@ export async function relationsFor(
 }
 
 // マッチ = 参加者 ∩ 自分のフォロー一覧（1 日キャッシュ）∩ 自分のフォロワー一覧（本人のトークンで常に見える）
-export async function matchesFor(deps: PeopleDeps, viewer: Viewer): Promise<Member[]> {
+export async function matchesFor(
+	deps: PeopleDeps,
+	viewer: Viewer,
+): Promise<Member[]> {
 	const me = viewer.member;
-	const following = JSON.parse((await deps.kv.get(followingKey(me))) ?? '[]') as string[];
+	const following = JSON.parse(
+		(await deps.kv.get(followingKey(me))) ?? "[]",
+	) as string[];
 	const followers: string[] = [];
 	let untilId: string | undefined;
 	while (followers.length < MAX_FOLLOWERS) {
 		const page = (await deps.api(
 			me.host,
-			'users/followers',
+			"users/followers",
 			{ userId: me.userId, limit: 100, ...(untilId ? { untilId } : {}) },
-			viewer.token
+			viewer.token,
 		)) as { id: string; follower: { username: string; host: string | null } }[];
 		if (page.length === 0) break;
 		for (const f of page)
 			followers.push(
-				`${f.follower.username.toLowerCase()}@${(f.follower.host ?? me.host).toLowerCase()}`
+				`${f.follower.username.toLowerCase()}@${(f.follower.host ?? me.host).toLowerCase()}`,
 			);
 		untilId = page[page.length - 1].id;
 		if (page.length < 100) break;
 	}
-	const members = (await listMembers(deps.kv)).filter((m) => m.acct !== me.acct);
+	const members = (await listMembers(deps.kv)).filter(
+		(m) => m.acct !== me.acct,
+	);
 	return matchesOf(members, following, followers);
 }
 
-export type ReportKind = 'seeking' | 'ads' | 'impersonation' | 'others-info';
+export type ReportKind = "seeking" | "ads" | "impersonation" | "others-info";
 
 // 通報。非表示の発動は「別ホストの通報者 2 人以上」か「参加 7 日以上の通報者 1 人」
 export async function report(
 	deps: PeopleDeps,
 	reporter: Member,
 	acct: string,
-	kind: ReportKind
+	kind: ReportKind,
 ): Promise<
-	{ ok: true; hidden: boolean } | { ok: false; reason: 'rate' | 'duplicate' | 'unknown' }
+	| { ok: true; hidden: boolean }
+	| { ok: false; reason: "rate" | "duplicate" | "unknown" }
 > {
 	const now = (deps.now ?? Date.now)();
 	const rateKey = `reportrate:v1:${reporter.acct}:${dateOf(now)}`;
 	const hostRateKey = `reportrate:v1:host:${reporter.host}:${dateOf(now)}`;
 	if ((Number(await deps.kv.get(rateKey)) || 0) >= REPORTS_PER_DAY)
-		return { ok: false, reason: 'rate' };
+		return { ok: false, reason: "rate" };
 	if ((Number(await deps.kv.get(hostRateKey)) || 0) >= REPORTS_PER_DAY)
-		return { ok: false, reason: 'rate' };
+		return { ok: false, reason: "rate" };
 	const target = await findMember(deps.kv, acct);
-	if (!target) return { ok: false, reason: 'unknown' };
+	if (!target) return { ok: false, reason: "unknown" };
 	const prefix = `report:v1:${target.host}:${target.userId}:`;
 	const existing = await listMembers(deps.kv, prefix).catch(() => []);
 	const reports = (
-		await Promise.all((await deps.kv.list({ prefix })).keys.map((k) => deps.kv.get(k.name)))
+		await Promise.all(
+			(await deps.kv.list({ prefix })).keys.map((k) => deps.kv.get(k.name)),
+		)
 	)
 		.filter((r): r is string => !!r)
 		.map(
@@ -532,34 +597,45 @@ export async function report(
 					reporterJoinedAt: number;
 					kind: string;
 					at: number;
-				}
+				},
 		);
 	void existing;
-	if (reports.some((r) => r.reporter === reporter.acct)) return { ok: false, reason: 'duplicate' };
+	if (reports.some((r) => r.reporter === reporter.acct))
+		return { ok: false, reason: "duplicate" };
 	const entry = {
 		reporter: reporter.acct,
 		reporterHost: reporter.host,
 		reporterJoinedAt: reporter.joinedAt,
 		kind,
-		at: now
+		at: now,
 	};
 	await Promise.all([
 		deps.kv.put(`${prefix}${now}:${reporter.acct}`, JSON.stringify(entry)),
-		deps.kv.put(rateKey, String((Number(await deps.kv.get(rateKey)) || 0) + 1), {
-			expirationTtl: 60 * 60 * 48
-		}),
-		deps.kv.put(hostRateKey, String((Number(await deps.kv.get(hostRateKey)) || 0) + 1), {
-			expirationTtl: 60 * 60 * 48
-		})
+		deps.kv.put(
+			rateKey,
+			String((Number(await deps.kv.get(rateKey)) || 0) + 1),
+			{
+				expirationTtl: 60 * 60 * 48,
+			},
+		),
+		deps.kv.put(
+			hostRateKey,
+			String((Number(await deps.kv.get(hostRateKey)) || 0) + 1),
+			{
+				expirationTtl: 60 * 60 * 48,
+			},
+		),
 	]);
 	const all = [...reports, entry];
 	const hosts = new Set(all.map((r) => r.reporterHost));
-	const senior = all.some((r) => now - r.reporterJoinedAt >= REPORTER_SENIORITY_MS);
+	const senior = all.some(
+		(r) => now - r.reporterJoinedAt >= REPORTER_SENIORITY_MS,
+	);
 	const hide = hosts.size >= 2 || senior;
 	if (hide && !target.hidden) {
 		await updateMember(deps.kv, {
 			...target,
-			hidden: { kind: 'report' as HiddenKind, noteIds: [], at: now }
+			hidden: { kind: "report" as HiddenKind, noteIds: [], at: now },
 		});
 	}
 	return { ok: true, hidden: hide };

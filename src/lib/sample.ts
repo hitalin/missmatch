@@ -12,9 +12,9 @@ const DEFAULT_PER_USER = 5;
 
 export function cleanNoteText(text: string): string {
 	return text
-		.replace(/https?:\/\/\S+/g, ' ')
-		.replace(/@[\w.-]+(@[\w.-]+)?/g, ' ')
-		.replace(/\s+/g, ' ')
+		.replace(/https?:\/\/\S+/g, " ")
+		.replace(/@[\w.-]+(@[\w.-]+)?/g, " ")
+		.replace(/\s+/g, " ")
 		.trim()
 		.slice(0, MAX_TEXT_LENGTH);
 }
@@ -23,14 +23,14 @@ export function cleanNoteText(text: string): string {
 export function pickSampleTexts(
 	notes: NoteLike[],
 	limit: number,
-	perUser = DEFAULT_PER_USER
+	perUser = DEFAULT_PER_USER,
 ): string[] {
 	const seen = new Set<string>();
 	const perUserCount = new Map<string, number>();
 	const out: string[] = [];
 	for (const note of notes) {
-		const body = cleanNoteText(note.text ?? '');
-		const cw = note.cw ? cleanNoteText(note.cw) : '';
+		const body = cleanNoteText(note.text ?? "");
+		const cw = note.cw ? cleanNoteText(note.cw) : "";
 		const text = cw ? `[CW: ${cw}] ${body}`.trim() : body;
 		if (text.length < 2 || seen.has(text)) continue;
 		if (note.userId) {
@@ -48,21 +48,21 @@ export function pickSampleTexts(
 export async function fetchSampleNotes(
 	host: string,
 	limit = 50,
-	fetchFn: typeof fetch = fetch
+	fetchFn: typeof fetch = fetch,
 ): Promise<string[]> {
 	try {
 		const res = await fetchFn(`https://${host}/api/notes/local-timeline`, {
-			method: 'POST',
+			method: "POST",
 			headers: {
-				'Content-Type': 'application/json',
-				'User-Agent': 'missmatch/1.0 (Misskey server finder)'
+				"Content-Type": "application/json",
+				"User-Agent": "missmatch/1.0 (Misskey server finder)",
 			},
 			body: JSON.stringify({
 				limit: Math.min(limit * 2, 100),
 				withRenotes: false,
-				withFiles: false
+				withFiles: false,
 			}),
-			signal: AbortSignal.timeout(8000)
+			signal: AbortSignal.timeout(8000),
 		});
 		if (!res.ok) return [];
 		const notes = (await res.json()) as unknown;

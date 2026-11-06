@@ -3,13 +3,13 @@
 
 // wrangler.toml の [alias] で .svelte-kit/cloudflare/_worker.js に向けている（型は src/kit-worker.d.ts）。
 // 直接 import すると svelte-check が生成物まで型検査して大量のエラーになる
-import kit from 'kit-worker';
-import { warmPeopleIntents } from '$lib/server/deck';
-import { refreshMembers } from '$lib/server/members';
-import { peopleDeps } from '$lib/server/people';
-import { clefDeps, warmIntents } from '$lib/server/recommend';
+import kit from "kit-worker";
+import { warmPeopleIntents } from "$lib/server/deck";
+import { refreshMembers } from "$lib/server/members";
+import { peopleDeps } from "$lib/server/people";
+import { clefDeps, warmIntents } from "$lib/server/recommend";
 
-type Env = App.Platform['env'];
+type Env = App.Platform["env"];
 
 export default {
 	fetch: kit.fetch,
@@ -21,21 +21,25 @@ export default {
 			peopleDeps({ env, context: ctx })
 				.then(async (p) => {
 					const r = await refreshMembers(p);
-					console.log(`[cron] members refreshed ${r.refreshed}, removed ${r.removed}`);
+					console.log(
+						`[cron] members refreshed ${r.refreshed}, removed ${r.removed}`,
+					);
 					const w = await warmPeopleIntents(p);
-					console.log(`[cron] people intents warmed ${w.warmed}, skipped ${w.skipped}`);
+					console.log(
+						`[cron] people intents warmed ${w.warmed}, skipped ${w.skipped}`,
+					);
 				})
-				.catch((e) => console.error('[cron] members', e))
+				.catch((e) => console.error("[cron] members", e)),
 		);
 		ctx.waitUntil(
 			warmIntents(deps)
 				.then(async (r) => {
 					await deps.budget.flush();
 					console.log(
-						`[cron] warmed ${r.warmed}, skipped ${r.skipped} intents (${r.scope}), neurons today ${Math.round(await deps.budget.spent())}`
+						`[cron] warmed ${r.warmed}, skipped ${r.skipped} intents (${r.scope}), neurons today ${Math.round(await deps.budget.spent())}`,
 					);
 				})
-				.catch((e) => console.error('[cron] warm', e))
+				.catch((e) => console.error("[cron] warm", e)),
 		);
-	}
+	},
 } satisfies ExportedHandler<Env>;

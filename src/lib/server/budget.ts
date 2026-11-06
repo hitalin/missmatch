@@ -1,4 +1,4 @@
-import type { ClefRunner, VibeKv } from '$lib/vibe';
+import type { ClefRunner, VibeKv } from "$lib/vibe";
 
 // Workers AI の無料枠（1 日 10,000 Neurons、00:00 UTC にリセット）に収めるための予算。
 // Clef は入力 100 万トークンあたり 21,818 Neurons で、出力は無料。使った分を KV の日付鍵に足す。
@@ -11,7 +11,8 @@ export const PREFETCH_NEURONS = 5_000; // 先読みを止める（残りは送�
 export const CLEF_NEURONS_PER_MILLION_TOKENS = 21_818;
 const KEEP_SECONDS = 60 * 60 * 48;
 
-export const neuronsKey = (now: number) => `ai:neurons:${new Date(now).toISOString().slice(0, 10)}`;
+export const neuronsKey = (now: number) =>
+	`ai:neurons:${new Date(now).toISOString().slice(0, 10)}`;
 export const clefNeurons = (inputTokens: number) =>
 	(inputTokens * CLEF_NEURONS_PER_MILLION_TOKENS) / 1_000_000;
 
@@ -23,9 +24,9 @@ export interface Budget {
 }
 
 export function createBudget(
-	kv: Pick<VibeKv, 'get' | 'put'>,
+	kv: Pick<VibeKv, "get" | "put">,
 	now: () => number = Date.now,
-	limit = GUARD_NEURONS
+	limit = GUARD_NEURONS,
 ): Budget {
 	const key = neuronsKey(now());
 	let base: Promise<number> | null = null; // KV の今日の分。リクエスト内で 1 回だけ読む
@@ -49,7 +50,7 @@ export function createBudget(
 			const total = current + add;
 			base = Promise.resolve(total);
 			await kv.put(key, String(total), { expirationTtl: KEEP_SECONDS });
-		}
+		},
 	};
 }
 

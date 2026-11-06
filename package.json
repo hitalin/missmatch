@@ -11,10 +11,11 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"test": "vitest run",
 		"eval": "vitest run --config vitest.eval.config.ts",
-		"lint": "biome check ."
+		"lint": "biome check .",
+		"format": "biome check --write ."
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.5.14",
+		"@biomejs/biome": "^2.6.5",
 		"@cloudflare/workers-types": "^4.20251001.0",
 		"@sveltejs/adapter-cloudflare": "^6.0.0",
 		"@sveltejs/kit": "^2.21.0",

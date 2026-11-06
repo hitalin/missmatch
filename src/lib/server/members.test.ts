@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
-import { mkServer } from '$lib/fixtures.test-helper';
-import type { MisskeyNote } from '$lib/people';
-import type { ClefAnswer, ClefInput, ClefOutput } from '$lib/vibe';
-import { keyFromSecret } from './crypto';
+import { describe, expect, it, vi } from "vitest";
+import { mkServer } from "$lib/fixtures.test-helper";
+import type { MisskeyNote } from "$lib/people";
+import type { ClefAnswer, ClefInput, ClefOutput } from "$lib/vibe";
+import { keyFromSecret } from "./crypto";
 import {
 	countMembers,
 	joinMember,
@@ -12,8 +12,8 @@ import {
 	type PeopleDeps,
 	readMember,
 	readMemberToken,
-	refreshMembers
-} from './members';
+	refreshMembers,
+} from "./members";
 
 const day = 24 * 60 * 60 * 1000;
 const now = Date.UTC(2026, 9, 28);
@@ -30,9 +30,11 @@ function memKv(): MemberKv & { store: Map<string, string> } {
 			store.delete(k);
 		},
 		list: async ({ prefix }: { prefix: string }) => ({
-			keys: [...store.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })),
-			list_complete: true
-		})
+			keys: [...store.keys()]
+				.filter((k) => k.startsWith(prefix))
+				.map((name) => ({ name })),
+			list_complete: true,
+		}),
 	};
 }
 const note = (i: number, over: Partial<MisskeyNote> = {}): MisskeyNote => ({
@@ -40,99 +42,125 @@ const note = (i: number, over: Partial<MisskeyNote> = {}): MisskeyNote => ({
 	createdAt: new Date(now - i * day).toISOString(),
 	text: `ノート ${i}: ジャズの新譜を聴きながらカレーを煮込んでいる夜の記録`,
 	cw: null,
-	visibility: 'public',
+	visibility: "public",
 	localOnly: false,
 	renoteId: null,
 	renote: null,
-	replyId: i % 2 ? 'r' : null,
+	replyId: i % 2 ? "r" : null,
 	fileIds: [],
-	reactions: { '👍': 20 - i },
-	...over
+	reactions: { "👍": 20 - i },
+	...over,
 });
 const self = {
-	id: 'u1',
-	username: 'taka',
-	name: 'たか',
+	id: "u1",
+	username: "taka",
+	name: "たか",
 	createdAt: new Date(now - 100 * day).toISOString(),
 	birthday: null,
-	followingVisibility: 'public',
+	followingVisibility: "public",
 	preventAiLearning: true,
-	description: 'ジャズと料理',
+	description: "ジャズと料理",
 	fields: [],
-	pinnedNotes: [{ text: '固定' }],
-	isLocked: false
+	pinnedNotes: [{ text: "固定" }],
+	isLocked: false,
 };
 // Clef: 話題は food が高い、募集は無し（上書き可能）
 function clef(over: Record<string, number> = {}) {
 	return vi.fn(async (input: ClefInput): Promise<ClefOutput> => {
 		const answers: Record<string, ClefAnswer> = {};
 		for (const id of Object.keys(input.questions)) {
-			const v = over[id] ?? (id === 'genre.food' ? 0.9 : id.startsWith('genre.') ? 0.2 : 0.05);
-			answers[id] = { type: 'noul', noul: v };
+			const v =
+				over[id] ??
+				(id === "genre.food" ? 0.9 : id.startsWith("genre.") ? 0.2 : 0.05);
+			answers[id] = { type: "noul", noul: v };
 		}
-		return { model: 'clef', answers, usage: { input_tokens: 1, output_tokens: 0 } };
+		return {
+			model: "clef",
+			answers,
+			usage: { input_tokens: 1, output_tokens: 0 },
+		};
 	});
 }
-function api(notes = Array.from({ length: 15 }, (_, i) => note(i)), selfOver = {}) {
-	return vi.fn(async (host: string, endpoint: string, body: Record<string, unknown>) => {
-		if (endpoint === 'i') return { ...self, ...selfOver };
-		if (endpoint === 'users/notes') return notes;
-		if (endpoint === 'users/following') {
-			if (body.untilId) return [];
-			return [
-				{ id: 'f1', followee: { username: 'Alice', host: 'a.tld' } },
-				{ id: 'f2', followee: { username: 'bob', host: null } } // 同じサーバーの人（host は null）
-			];
-		}
-		throw new Error(`unexpected ${endpoint} on ${host}`);
-	});
+function api(
+	notes = Array.from({ length: 15 }, (_, i) => note(i)),
+	selfOver = {},
+) {
+	return vi.fn(
+		async (host: string, endpoint: string, body: Record<string, unknown>) => {
+			if (endpoint === "i") return { ...self, ...selfOver };
+			if (endpoint === "users/notes") return notes;
+			if (endpoint === "users/following") {
+				if (body.untilId) return [];
+				return [
+					{ id: "f1", followee: { username: "Alice", host: "a.tld" } },
+					{ id: "f2", followee: { username: "bob", host: null } }, // 同じサーバーの人（host は null）
+				];
+			}
+			throw new Error(`unexpected ${endpoint} on ${host}`);
+		},
+	);
 }
 async function deps(over: Partial<PeopleDeps> = {}): Promise<PeopleDeps> {
 	return {
 		kv: memKv(),
 		api: api(),
 		runner: clef(),
-		servers: [mkServer({ host: 'misskey.io', dru15: 1000 })],
-		tokenKey: await keyFromSecret('0123456789abcdef0123456789abcdef'),
+		servers: [mkServer({ host: "misskey.io", dru15: 1000 })],
+		tokenKey: await keyFromSecret("0123456789abcdef0123456789abcdef"),
 		now: () => now,
-		...over
+		...over,
 	};
 }
 const session = {
-	user: { host: 'misskey.io', id: 'u1', username: 'taka', name: 'たか', avatarUrl: 'x' },
-	token: 'tok-1'
+	user: {
+		host: "misskey.io",
+		id: "u1",
+		username: "taka",
+		name: "たか",
+		avatarUrl: "x",
+	},
+	token: "tok-1",
 };
-const input = { chips: ['food' as const], profileOnly: false };
+const input = { chips: ["food" as const], profileOnly: false };
 
-describe('joinMember', () => {
-	it('条件を満たせば、推定・代表ノート・フォロー一覧・暗号化したトークンを置いて参加する', async () => {
+describe("joinMember", () => {
+	it("条件を満たせば、推定・代表ノート・フォロー一覧・暗号化したトークンを置いて参加する", async () => {
 		const d = await deps();
 		const r = await joinMember(d, session, input);
 		expect(r.ok).toBe(true);
-		const m = await readMember(d.kv, 'misskey.io', 'u1');
-		expect(m?.acct).toBe('taka@misskey.io');
-		expect(m?.chips).toEqual(['food']);
+		const m = await readMember(d.kv, "misskey.io", "u1");
+		expect(m?.acct).toBe("taka@misskey.io");
+		expect(m?.chips).toEqual(["food"]);
 		expect(m?.estimate?.genre.food).toBe(0.9);
 		expect(m?.estimate?.sampleCount).toBe(15);
-		expect(m?.noteIds).toEqual(['n0', 'n1', 'n2']); // 反応の多い順
+		expect(m?.noteIds).toEqual(["n0", "n1", "n2"]); // 反応の多い順
 		expect(m?.followingPublic).toBe(true);
 		expect(m?.hidden).toBeNull();
 		expect(
-			JSON.parse((d.kv as ReturnType<typeof memKv>).store.get('following:v1:misskey.io:u1') ?? '[]')
-		).toEqual(['alice@a.tld', 'bob@misskey.io']);
-		expect(await readMemberToken(d, 'misskey.io', 'u1')).toBe('tok-1');
+			JSON.parse(
+				(d.kv as ReturnType<typeof memKv>).store.get(
+					"following:v1:misskey.io:u1",
+				) ?? "[]",
+			),
+		).toEqual(["alice@a.tld", "bob@misskey.io"]);
+		expect(await readMemberToken(d, "misskey.io", "u1")).toBe("tok-1");
 		expect(
-			(d.kv as ReturnType<typeof memKv>).store.get('membertoken:v1:misskey.io:u1')
-		).not.toContain('tok-1');
+			(d.kv as ReturnType<typeof memKv>).store.get(
+				"membertoken:v1:misskey.io:u1",
+			),
+		).not.toContain("tok-1");
 		expect(await countMembers(d.kv)).toBe(1);
 	});
-	it('Misskey の事実（猫・bot・アカウントの古さ）と投稿のしかた（画像・リノートの割合）も記録する', async () => {
+	it("Misskey の事実（猫・bot・アカウントの古さ）と投稿のしかた（画像・リノートの割合）も記録する", async () => {
 		const notes = Array.from({ length: 12 }, (_, i) =>
-			note(i, i < 3 ? { fileIds: ['f'] } : i < 9 ? { renoteId: 'r', text: null } : {})
+			note(
+				i,
+				i < 3 ? { fileIds: ["f"] } : i < 9 ? { renoteId: "r", text: null } : {},
+			),
 		);
 		const d = await deps({ api: api(notes, { isCat: true, isBot: false }) });
 		expect((await joinMember(d, session, input)).ok).toBe(true);
-		const m = await readMember(d.kv, 'misskey.io', 'u1');
+		const m = await readMember(d.kv, "misskey.io", "u1");
 		expect(m?.isCat).toBe(true);
 		expect(m?.isBot).toBe(false);
 		expect(m?.accountCreatedAt).toBe(now - 100 * day);
@@ -140,82 +168,109 @@ describe('joinMember', () => {
 		expect(m?.estimate?.renoteRatio).toBe(0.5);
 		expect(m?.hiddenTraits).toEqual([]);
 	});
-	it('ノートが無くてもプロフィールだけで参加できる（推定は空）', async () => {
+	it("ノートが無くてもプロフィールだけで参加できる（推定は空）", async () => {
 		const d = await deps({ api: api([]) });
 		expect(await joinMember(d, session, input)).toEqual({ ok: true });
-		const m = await readMember(d.kv, 'misskey.io', 'u1');
+		const m = await readMember(d.kv, "misskey.io", "u1");
 		expect(m?.noteIds).toEqual([]);
 		expect(m?.estimate?.sampleCount).toBe(0);
 	});
-	it('bio に募集の表明があれば参加できず、ノート 1 件なら警告付きで参加する', async () => {
-		const bio = await deps({ runner: clef({ 'seeking.bio': 0.9 }) });
+	it("bio に募集の表明があれば参加できず、ノート 1 件なら警告付きで参加する", async () => {
+		const bio = await deps({ runner: clef({ "seeking.bio": 0.9 }) });
 		expect(await joinMember(bio, session, input)).toEqual({
 			ok: false,
-			reason: 'seeking',
-			noteIds: []
+			reason: "seeking",
+			noteIds: [],
 		});
-		const one = await deps({ runner: clef({ 'seeking.n3': 0.9 }) });
+		const one = await deps({ runner: clef({ "seeking.n3": 0.9 }) });
 		const r = await joinMember(one, session, input);
-		expect(r).toEqual({ ok: true, warning: ['n3'] });
-		expect((await readMember(one.kv, 'misskey.io', 'u1'))?.warning?.noteIds).toEqual(['n3']);
+		expect(r).toEqual({ ok: true, warning: ["n3"] });
+		expect(
+			(await readMember(one.kv, "misskey.io", "u1"))?.warning?.noteIds,
+		).toEqual(["n3"]);
 	});
-	it('サーバーごとの上限と全体の上限', async () => {
-		const d = await deps({ servers: [mkServer({ host: 'misskey.io', dru15: 10 })] }); // 上限 5
+	it("サーバーごとの上限と全体の上限", async () => {
+		const d = await deps({
+			servers: [mkServer({ host: "misskey.io", dru15: 10 })],
+		}); // 上限 5
 		for (let i = 0; i < 5; i++) {
 			await d.kv.put(
 				`member:v1:misskey.io:x${i}`,
-				JSON.stringify({ host: 'misskey.io', userId: `x${i}` })
+				JSON.stringify({ host: "misskey.io", userId: `x${i}` }),
 			);
 		}
-		expect(await joinMember(d, session, input)).toEqual({ ok: false, reason: 'server-cap' });
+		expect(await joinMember(d, session, input)).toEqual({
+			ok: false,
+			reason: "server-cap",
+		});
 	});
-	it('followingVisibility が public でなければフォロー一覧を取らない', async () => {
-		const d = await deps({ api: api(undefined, { followingVisibility: 'followers' }) });
+	it("followingVisibility が public でなければフォロー一覧を取らない", async () => {
+		const d = await deps({
+			api: api(undefined, { followingVisibility: "followers" }),
+		});
 		await joinMember(d, session, input);
-		expect((await readMember(d.kv, 'misskey.io', 'u1'))?.followingPublic).toBe(false);
-		expect((d.kv as ReturnType<typeof memKv>).store.has('following:v1:misskey.io:u1')).toBe(false);
+		expect((await readMember(d.kv, "misskey.io", "u1"))?.followingPublic).toBe(
+			false,
+		);
+		expect(
+			(d.kv as ReturnType<typeof memKv>).store.has(
+				"following:v1:misskey.io:u1",
+			),
+		).toBe(false);
 	});
-	it('利用停止中は参加できない', async () => {
+	it("利用停止中は参加できない", async () => {
 		const d = await deps();
-		await d.kv.put('ban:v1:misskey.io:u1', '1');
-		expect(await joinMember(d, session, input)).toEqual({ ok: false, reason: 'banned' });
+		await d.kv.put("ban:v1:misskey.io:u1", "1");
+		expect(await joinMember(d, session, input)).toEqual({
+			ok: false,
+			reason: "banned",
+		});
 	});
 });
 
-describe('leaveMember / listMembers', () => {
-	it('やめると記録・フォロー一覧・トークンが消える', async () => {
+describe("leaveMember / listMembers", () => {
+	it("やめると記録・フォロー一覧・トークンが消える", async () => {
 		const d = await deps();
 		await joinMember(d, session, input);
-		await leaveMember(d.kv, 'misskey.io', 'u1');
-		expect(await readMember(d.kv, 'misskey.io', 'u1')).toBeNull();
+		await leaveMember(d.kv, "misskey.io", "u1");
+		expect(await readMember(d.kv, "misskey.io", "u1")).toBeNull();
 		const store = (d.kv as ReturnType<typeof memKv>).store;
-		expect([...store.keys()].filter((k) => k.includes('misskey.io:u1'))).toEqual([]);
+		expect(
+			[...store.keys()].filter((k) => k.includes("misskey.io:u1")),
+		).toEqual([]);
 		expect(await listMembers(d.kv)).toEqual([]);
 	});
 });
 
-describe('refreshMembers', () => {
-	it('推定が 7 日より古い人だけ読み直し、枠が無ければ止める', async () => {
+describe("refreshMembers", () => {
+	it("推定が 7 日より古い人だけ読み直し、枠が無ければ止める", async () => {
 		const d = await deps();
 		await joinMember(d, session, input);
 		const calls = (d.runner as ReturnType<typeof clef>).mock.calls.length;
 		expect(await refreshMembers(d)).toEqual({ refreshed: 0, removed: 0 });
 		const later = { ...d, now: () => now + 8 * day };
 		expect(await refreshMembers(later)).toEqual({ refreshed: 1, removed: 0 });
-		expect((d.runner as ReturnType<typeof clef>).mock.calls.length).toBe(calls + 1);
-		expect((await readMember(d.kv, 'misskey.io', 'u1'))?.estimate?.at).toBe(now + 8 * day);
+		expect((d.runner as ReturnType<typeof clef>).mock.calls.length).toBe(
+			calls + 1,
+		);
+		expect((await readMember(d.kv, "misskey.io", "u1"))?.estimate?.at).toBe(
+			now + 8 * day,
+		);
 	});
-	it('連携が解除されていれば（i が 401）参加を解く', async () => {
+	it("連携が解除されていれば（i が 401）参加を解く", async () => {
 		const d = await deps();
 		await joinMember(d, session, input);
 		const gone = vi.fn(async (_h: string, endpoint: string) => {
-			if (endpoint === 'i') throw Object.assign(new Error('401'), { status: 401 });
+			if (endpoint === "i")
+				throw Object.assign(new Error("401"), { status: 401 });
 			return [];
 		});
-		expect(await refreshMembers({ ...d, api: gone, now: () => now + 8 * day })).toEqual({
+		expect(
+			await refreshMembers({ ...d, api: gone, now: () => now + 8 * day }),
+		).toEqual({
 			refreshed: 0,
-			removed: 1
+			removed: 1,
 		});
-		expect(await readMember(d.kv, 'misskey.io', 'u1')).toBeNull();
+		expect(await readMember(d.kv, "misskey.io", "u1")).toBeNull();
 	});
 });

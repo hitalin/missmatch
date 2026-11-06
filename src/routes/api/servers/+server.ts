@@ -1,13 +1,13 @@
-import { json } from '@sveltejs/kit';
+import { json } from "@sveltejs/kit";
 import {
 	clefDeps,
 	clefRunner,
 	type Deps,
 	loadProfiles,
 	memoryKv,
-	parseScope
-} from '$lib/server/recommend';
-import type { RequestHandler } from './$types';
+	parseScope,
+} from "$lib/server/recommend";
+import type { RequestHandler } from "./$types";
 
 // vite dev ではバインディングがないため、プロセス内メモリで代用する
 const devKv = memoryKv();
@@ -19,7 +19,7 @@ const devKv = memoryKv();
 export const GET: RequestHandler = async ({ url, platform, setHeaders }) => {
 	const env = platform?.env;
 	const ctx = platform?.context;
-	const scope = parseScope(url.searchParams.get('scope'));
+	const scope = parseScope(url.searchParams.get("scope"));
 	const deps: Deps =
 		env?.AI && env.VIBE_KV
 			? clefDeps(env)
@@ -27,14 +27,19 @@ export const GET: RequestHandler = async ({ url, platform, setHeaders }) => {
 	// 応答後の欠け埋めで使った Neurons は、その仕事が終わってから KV へ足す
 	const defer = ctx
 		? (work: Promise<unknown>) =>
-				ctx.waitUntil(deps.budget ? work.finally(() => deps.budget?.flush()) : work)
+				ctx.waitUntil(
+					deps.budget ? work.finally(() => deps.budget?.flush()) : work,
+				)
 		: undefined;
 	try {
 		const result = await loadProfiles(deps, defer, scope);
-		setHeaders({ 'cache-control': result.pendingCount > 0 ? 'no-store' : 'public, max-age=300' });
+		setHeaders({
+			"cache-control":
+				result.pendingCount > 0 ? "no-store" : "public, max-age=300",
+		});
 		return json(result);
 	} catch (e) {
-		console.error('[servers]', e);
-		return json({ error: 'failed to load servers' }, { status: 502 });
+		console.error("[servers]", e);
+		return json({ error: "failed to load servers" }, { status: 502 });
 	}
 };

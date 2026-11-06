@@ -1,6 +1,6 @@
-import type { Member } from './people';
-import { intentMatch, type PeopleIntent } from './people-intent';
-import { GENRES } from './types';
+import type { Member } from "./people";
+import { intentMatch, type PeopleIntent } from "./people-intent";
+import { GENRES } from "./types";
 
 // デッキの並び順とマッチの判定（docs/PEOPLE.md §4）。すべて純粋関数でブラウザでもサーバーでも使う。
 // 並びは商業のマッチングアプリ・SNS のおすすめと同じ「信号の重み付き合算」:
@@ -24,7 +24,7 @@ const NO_RELATION: Relation = {
 	hasPendingFollowRequestFromYou: false,
 	isBlocking: false,
 	isBlocked: false,
-	isMuted: false
+	isMuted: false,
 };
 
 export interface Badges {
@@ -65,18 +65,20 @@ const WEIGHTS = {
 	activity: 0.8,
 	reciprocity: 0.5,
 	fresh: 0.4,
-	sameHost: 0.3
+	sameHost: 0.3,
 };
 export function scoreOf(
 	s: Signals,
 	withWords: boolean,
-	priority: DeckFilters['priority'] = 'recommended'
+	priority: DeckFilters["priority"] = "recommended",
 ): number {
 	const match = s.fit ?? s.intent;
-	const activity = priority === 'active' ? PRIORITY_WEIGHT : WEIGHTS.activity;
-	const fresh = priority === 'fresh' ? PRIORITY_WEIGHT : WEIGHTS.fresh;
+	const activity = priority === "active" ? PRIORITY_WEIGHT : WEIGHTS.activity;
+	const fresh = priority === "fresh" ? PRIORITY_WEIGHT : WEIGHTS.fresh;
 	return (
-		(match !== null ? (s.fit !== null ? WEIGHTS.fit : WEIGHTS.intent) * match : 0) +
+		(match !== null
+			? (s.fit !== null ? WEIGHTS.fit : WEIGHTS.intent) * match
+			: 0) +
 		(withWords ? WEIGHTS.topicWithWords : WEIGHTS.topic) * s.topic +
 		WEIGHTS.taste * s.taste +
 		WEIGHTS.followsYou * s.followsYou +
@@ -90,8 +92,16 @@ export function scoreOf(
 
 const DAY = 24 * 60 * 60 * 1000;
 // 最近投稿したか: 1 日以内で 1、30 日で 0。分からなければ 0.3
-export function activityOf(updatedAt: number | null | undefined, now: number): number {
-	if (updatedAt === null || updatedAt === undefined || !Number.isFinite(updatedAt)) return 0.3;
+export function activityOf(
+	updatedAt: number | null | undefined,
+	now: number,
+): number {
+	if (
+		updatedAt === null ||
+		updatedAt === undefined ||
+		!Number.isFinite(updatedAt)
+	)
+		return 0.3;
 	const days = (now - updatedAt) / DAY;
 	if (days <= 1) return 1;
 	if (days >= 30) return 0;
@@ -100,7 +110,7 @@ export function activityOf(updatedAt: number | null | undefined, now: number): n
 // フォロー返しの見込み: フォロー数がフォロワー数に見合う人ほど高く、フォロワーばかりの有名人は低い。不明は 0.5
 export function reciprocityOf(
 	followers: number | undefined,
-	following: number | undefined
+	following: number | undefined,
 ): number {
 	if (followers === undefined || following === undefined) return 0.5;
 	const total = followers + following;
@@ -130,15 +140,22 @@ function cosine(a: Vec, b: Vec): number {
 	return na === 0 || nb === 0 ? 0 : dot / Math.sqrt(na * nb);
 }
 function centroid(members: Member[]): Vec | null {
-	const vecs = members.map(topicVector).filter((v) => Object.values(v).some((x) => x > 0));
+	const vecs = members
+		.map(topicVector)
+		.filter((v) => Object.values(v).some((x) => x > 0));
 	if (vecs.length === 0) return null;
 	const out: Vec = {};
-	for (const g of GENRES) out[g] = vecs.reduce((s, v) => s + (v[g] ?? 0), 0) / vecs.length;
+	for (const g of GENRES)
+		out[g] = vecs.reduce((s, v) => s + (v[g] ?? 0), 0) / vecs.length;
 	return out;
 }
 // いいねから学んだ好み（スワイプ学習）: いいね 3 人以上で、いいねの中心との近さ − 0.5 × よくないねの中心との近さ
 const TASTE_MIN_LIKES = 3;
-export function tasteOf(liked: Member[], passed: Member[], other: Member): number {
+export function tasteOf(
+	liked: Member[],
+	passed: Member[],
+	other: Member,
+): number {
 	if (liked.length < TASTE_MIN_LIKES) return 0;
 	const like = centroid(liked);
 	if (!like) return 0;
@@ -172,34 +189,42 @@ export interface Detail {
 
 // 探す側の条件（Tinder の Discovery settings に相当）。ブラウザに保存し、デッキを頼むときに送る
 export interface DeckFilters {
-	hosts: 'any' | 'same' | 'other'; // 自分のサーバーの人 / 他のサーバーの人
+	hosts: "any" | "same" | "other"; // 自分のサーバーの人 / 他のサーバーの人
 	activeDays: 7 | 30 | null; // 最近投稿した人だけ（users/show の updatedAt）
 	locked: boolean; // 承認制のアカウントを出す
 	bots: boolean; // bot を出す
-	priority: 'recommended' | 'fresh' | 'active'; // 並びの優先
+	priority: "recommended" | "fresh" | "active"; // 並びの優先
 }
 export const DEFAULT_FILTERS: DeckFilters = {
-	hosts: 'any',
+	hosts: "any",
 	activeDays: null,
 	locked: true,
 	bots: true,
-	priority: 'recommended'
+	priority: "recommended",
 };
 const PRIORITY_WEIGHT = 2.5; // 優先した信号の重み（あなたをフォロー 1.5 より上、噛み合い 3.0 より下）
 export function parseFilters(x: unknown): DeckFilters {
-	const f = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+	const f = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
 	const oneOf = <T>(v: unknown, list: readonly T[], d: T): T =>
 		(list as readonly unknown[]).includes(v) ? (v as T) : d;
 	return {
-		hosts: oneOf(f.hosts, ['any', 'same', 'other'] as const, DEFAULT_FILTERS.hosts),
-		activeDays: oneOf(f.activeDays, [7, 30, null] as const, DEFAULT_FILTERS.activeDays),
-		locked: typeof f.locked === 'boolean' ? f.locked : DEFAULT_FILTERS.locked,
-		bots: typeof f.bots === 'boolean' ? f.bots : DEFAULT_FILTERS.bots,
+		hosts: oneOf(
+			f.hosts,
+			["any", "same", "other"] as const,
+			DEFAULT_FILTERS.hosts,
+		),
+		activeDays: oneOf(
+			f.activeDays,
+			[7, 30, null] as const,
+			DEFAULT_FILTERS.activeDays,
+		),
+		locked: typeof f.locked === "boolean" ? f.locked : DEFAULT_FILTERS.locked,
+		bots: typeof f.bots === "boolean" ? f.bots : DEFAULT_FILTERS.bots,
 		priority: oneOf(
 			f.priority,
-			['recommended', 'fresh', 'active'] as const,
-			DEFAULT_FILTERS.priority
-		)
+			["recommended", "fresh", "active"] as const,
+			DEFAULT_FILTERS.priority,
+		),
 	};
 }
 function passesFilters(
@@ -207,13 +232,14 @@ function passesFilters(
 	m: Member,
 	d: Detail | undefined,
 	f: DeckFilters,
-	now: number
+	now: number,
 ): boolean {
-	if (f.hosts === 'same' && m.host !== me.host) return false;
-	if (f.hosts === 'other' && m.host === me.host) return false;
+	if (f.hosts === "same" && m.host !== me.host) return false;
+	if (f.hosts === "other" && m.host === me.host) return false;
 	if (f.activeDays !== null) {
 		const at = d?.updatedAt;
-		if (at === null || at === undefined || now - at > f.activeDays * DAY) return false;
+		if (at === null || at === undefined || now - at > f.activeDays * DAY)
+			return false;
 	}
 	if (!f.locked && d?.isLocked) return false;
 	if (!f.bots && m.isBot) return false;
@@ -234,7 +260,7 @@ export function rankCandidates(
 		details?: Record<string, Detail>; // acct → users/show の数（活動・フォロー返し）
 		filters?: DeckFilters; // 探す側の条件
 		now?: number;
-	} = {}
+	} = {},
 ): Ranked[] {
 	const now = options.now ?? Date.now();
 	const filters = options.filters ?? DEFAULT_FILTERS;
@@ -244,7 +270,8 @@ export function rankCandidates(
 	const passed = options.passed ?? [];
 	const ranked: Ranked[] = [];
 	for (const m of members) {
-		if (m.acct === me.acct || m.hidden || options.exclude?.has(m.acct)) continue;
+		if (m.acct === me.acct || m.hidden || options.exclude?.has(m.acct))
+			continue;
 		// 関係が無い（本人のサーバーで未解決）相手は、関係なしとして扱う（解決は呼ぶ側で済ませておく）
 		const r = relations[m.acct] ?? NO_RELATION;
 		if (
@@ -258,7 +285,9 @@ export function rankCandidates(
 		const d = options.details?.[m.acct];
 		if (!passesFilters(me, m, d, filters, now)) continue;
 		const common =
-			m.followingPublic && mine.length > 0 ? commonFollowing(mine, following[m.acct] ?? []) : 0;
+			m.followingPublic && mine.length > 0
+				? commonFollowing(mine, following[m.acct] ?? [])
+				: 0;
 		const signals: Signals = {
 			fit: options.fit?.[m.acct] ?? null,
 			intent: options.intent ? intentMatch(options.intent, m.estimate) : null,
@@ -269,16 +298,22 @@ export function rankCandidates(
 			activity: activityOf(d?.updatedAt, now),
 			reciprocity: reciprocityOf(d?.followersCount, d?.followingCount),
 			fresh: freshOf(m.joinedAt, now),
-			sameHost: m.host === me.host ? 1 : 0
+			sameHost: m.host === me.host ? 1 : 0,
 		};
 		ranked.push({
 			member: m,
-			badges: { followsYou: r.isFollowed, common, sameHost: m.host === me.host },
+			badges: {
+				followsYou: r.isFollowed,
+				common,
+				sameHost: m.host === me.host,
+			},
 			signals,
-			score: scoreOf(signals, withWords, filters.priority)
+			score: scoreOf(signals, withWords, filters.priority),
 		});
 	}
-	return ranked.sort((a, b) => b.score - a.score || b.member.joinedAt - a.member.joinedAt);
+	return ranked.sort(
+		(a, b) => b.score - a.score || b.member.joinedAt - a.member.joinedAt,
+	);
 }
 
 // 順位どおりに size 枚（同じサーバーは maxPerHost まで）。圏外に人がいれば最後の 1 枚を圏外から入れて探索する
@@ -288,14 +323,15 @@ export function pickDeck<T>(
 	hostOf: (t: T) => string,
 	size: number,
 	maxPerHost: number,
-	rand: () => number = Math.random
+	rand: () => number = Math.random,
 ): T[] {
 	const picked = diversify(items, hostOf, size, maxPerHost);
 	if (picked.length < size) return picked;
 	const chosen = new Set(picked);
 	const rest = items.filter((it) => !chosen.has(it));
 	if (rest.length === 0) return picked;
-	const explore = rest[Math.min(rest.length - 1, Math.floor(rand() * rest.length))];
+	const explore =
+		rest[Math.min(rest.length - 1, Math.floor(rand() * rest.length))];
 	return [...picked.slice(0, size - 1), explore];
 }
 
@@ -304,7 +340,7 @@ export function diversify<T>(
 	items: T[],
 	hostOf: (t: T) => string,
 	size: number,
-	maxPerHost: number
+	maxPerHost: number,
 ): T[] {
 	const out: T[] = [];
 	const perHost = new Map<string, number>();
@@ -335,7 +371,7 @@ export function rationSize(memberCount: number): number {
 export function matchesOf(
 	members: Member[],
 	myFollowing: string[],
-	myFollowers: string[]
+	myFollowers: string[],
 ): Member[] {
 	const f = new Set(myFollowing);
 	const r = new Set(myFollowers);

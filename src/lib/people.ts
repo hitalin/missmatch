@@ -1,5 +1,5 @@
-import { cleanNoteText } from './sample';
-import type { Genre } from './types';
+import { cleanNoteText } from "./sample";
+import type { Genre } from "./types";
 
 // 人を見つける（docs/PEOPLE.md v6.4）の、サーバーもブラウザも使う副作用のない部分。
 // 参加者本人の公開ノートから話題を推定し、参加の条件を判定する
@@ -7,22 +7,22 @@ import type { Genre } from './types';
 export const PEOPLE_VERSION = 1;
 // ランディングの例文（16 個から 8 個をシャッフルして出す）。cron が希望の読み取りを温めておく
 export const PEOPLE_EXAMPLES = [
-	'ジャズと料理の話ができる人',
-	'深夜に小説の話をしたい',
-	'自作キーボード仲間がほしい',
-	'VRChat で一緒に遊べる人',
-	'猫の写真を見せ合いたい',
-	'ゲームの話で盛り上がれる人',
-	'イラストを描く仲間',
-	'技術の話を気兼ねなくしたい',
-	'日記みたいな投稿を読み合いたい',
-	'推しの話を聞いてくれる人',
-	'音楽を作っている人',
-	'アニメの感想を言い合いたい',
-	'ものづくりの進捗を見せ合いたい',
-	'ゆるく雑談できる人',
-	'写真を撮るのが好きな人',
-	'同じ趣味で長く話せる人'
+	"ジャズと料理の話ができる人",
+	"深夜に小説の話をしたい",
+	"自作キーボード仲間がほしい",
+	"VRChat で一緒に遊べる人",
+	"猫の写真を見せ合いたい",
+	"ゲームの話で盛り上がれる人",
+	"イラストを描く仲間",
+	"技術の話を気兼ねなくしたい",
+	"日記みたいな投稿を読み合いたい",
+	"推しの話を聞いてくれる人",
+	"音楽を作っている人",
+	"アニメの感想を言い合いたい",
+	"ものづくりの進捗を見せ合いたい",
+	"ゆるく雑談できる人",
+	"写真を撮るのが好きな人",
+	"同じ趣味で長く話せる人",
 ];
 export const MIN_ELIGIBLE_NOTES = 0; // 参加にノート数の条件は置かない（無ければプロフィールだけで参加し、推定はノートが増えてから）
 export const MAX_NOTES_READ = 50; // Clef に読ませる上限
@@ -40,7 +40,7 @@ export interface MisskeyNote {
 	createdAt: string;
 	text: string | null;
 	cw: string | null;
-	visibility: 'public' | 'home' | 'followers' | 'specified';
+	visibility: "public" | "home" | "followers" | "specified";
 	localOnly?: boolean;
 	renoteId: string | null;
 	renote?: { text?: string | null } | null;
@@ -63,23 +63,26 @@ export interface EligibleNote {
 export function eligibleNotes(notes: MisskeyNote[]): EligibleNote[] {
 	const out: EligibleNote[] = [];
 	for (const n of notes) {
-		if (n.visibility !== 'public' || n.cw || n.localOnly) continue;
+		if (n.visibility !== "public" || n.cw || n.localOnly) continue;
 		if (n.renoteId && !n.text) continue;
-		const text = cleanNoteText(n.text ?? '');
+		const text = cleanNoteText(n.text ?? "");
 		if (text.length < MIN_NOTE_CHARS) continue;
 		out.push({
 			id: n.id,
 			text,
 			createdAt: Date.parse(n.createdAt),
 			isReply: n.replyId !== null,
-			reactions: Object.values(n.reactions ?? {}).reduce((s, v) => s + v, 0)
+			reactions: Object.values(n.reactions ?? {}).reduce((s, v) => s + v, 0),
 		});
 	}
 	return out;
 }
 
 // 代表ノート: 反応の多い順、同数なら新しい順
-export function representativeNoteIds(notes: EligibleNote[], n = REPRESENTATIVE_NOTES): string[] {
+export function representativeNoteIds(
+	notes: EligibleNote[],
+	n = REPRESENTATIVE_NOTES,
+): string[] {
 	return [...notes]
 		.sort((a, b) => b.reactions - a.reactions || b.createdAt - a.createdAt)
 		.slice(0, n)
@@ -110,18 +113,19 @@ export function notesPerDay(notes: EligibleNote[]): number {
 	return notes.length / days;
 }
 
-export type JoinReason = 'notes';
+export type JoinReason = "notes";
 
 // 参加の条件は公開ノートの数だけ（年齢やアカウントの古さで弾かない。作者の判断）
 export function joinEligibility(input: {
 	eligibleCount: number;
 }): { ok: true } | { ok: false; reason: JoinReason } {
-	if (input.eligibleCount < MIN_ELIGIBLE_NOTES) return { ok: false, reason: 'notes' };
+	if (input.eligibleCount < MIN_ELIGIBLE_NOTES)
+		return { ok: false, reason: "notes" };
 	return { ok: true };
 }
 
 export function normalizeAcct(usernameOrAcct: string, host?: string): string {
-	const s = usernameOrAcct.replace(/^@/, '').toLowerCase();
+	const s = usernameOrAcct.replace(/^@/, "").toLowerCase();
 	return host ? `${s}@${host.toLowerCase()}` : s;
 }
 
@@ -130,7 +134,7 @@ export function serverCap(dru15: number | null): number {
 	return Math.max(5, Math.round((dru15 ?? 0) * 0.1));
 }
 
-export type HiddenKind = 'seeking' | 'ads' | 'report';
+export type HiddenKind = "seeking" | "ads" | "report";
 
 // KV に置く参加者の記録。ノート本文・bio・アバターは置かない
 export interface Member {
@@ -165,8 +169,11 @@ export interface Member {
 }
 
 // 公開ノートのうち、画像付きと純リノート（引用は本人の投稿に数える）の割合。eligibleNotes の前の生のノートから数える
-export function postingStyle(notes: MisskeyNote[]): { imageRatio: number; renoteRatio: number } {
-	const pub = notes.filter((n) => n.visibility === 'public');
+export function postingStyle(notes: MisskeyNote[]): {
+	imageRatio: number;
+	renoteRatio: number;
+} {
+	const pub = notes.filter((n) => n.visibility === "public");
 	if (pub.length === 0) return { imageRatio: 0, renoteRatio: 0 };
 	const images = pub.filter((n) => (n.fileIds?.length ?? 0) > 0).length;
 	const renotes = pub.filter((n) => n.renoteId && !n.text).length;
@@ -176,53 +183,53 @@ export function postingStyle(notes: MisskeyNote[]): { imageRatio: number; renote
 // 投稿のしかた・Misskey の事実の帯（Tinder の Lifestyle に相当。自己申告でなく推定と事実から出し、本人は出す/出さないだけ選ぶ）。
 // しきい値は people-intent.ts の希望の読み取りと同じ
 export const TRAITS = [
-	'conversational',
-	'monologue',
-	'night',
-	'prolific',
-	'quiet',
-	'visual',
-	'renoter',
-	'cat',
-	'veteran',
-	'newcomer'
+	"conversational",
+	"monologue",
+	"night",
+	"prolific",
+	"quiet",
+	"visual",
+	"renoter",
+	"cat",
+	"veteran",
+	"newcomer",
 ] as const;
 export type Trait = (typeof TRAITS)[number];
 export const TRAIT_LABELS: Record<Trait, string> = {
-	conversational: '会話型（返信が多め）',
-	monologue: '独り言型',
-	night: '夜型',
-	prolific: '毎日たくさん投稿',
-	quiet: '投稿は少なめ',
-	visual: '画像をよく貼る',
-	renoter: 'リノート多め',
-	cat: '猫',
-	veteran: 'Misskey 歴 3 年以上',
-	newcomer: 'Misskey を始めたばかり'
+	conversational: "会話型（返信が多め）",
+	monologue: "独り言型",
+	night: "夜型",
+	prolific: "毎日たくさん投稿",
+	quiet: "投稿は少なめ",
+	visual: "画像をよく貼る",
+	renoter: "リノート多め",
+	cat: "猫",
+	veteran: "Misskey 歴 3 年以上",
+	newcomer: "Misskey を始めたばかり",
 };
 const TRAIT_MIN_SAMPLE = 10; // 投稿のしかたを言うのに要るノート数
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 const NEWCOMER_MS = 90 * 24 * 60 * 60 * 1000;
 export function traitsOf(
-	m: Pick<Member, 'estimate' | 'isCat' | 'accountCreatedAt'>,
-	now: number
+	m: Pick<Member, "estimate" | "isCat" | "accountCreatedAt">,
+	now: number,
 ): Trait[] {
 	const out: Trait[] = [];
 	const e = m.estimate;
 	if (e && e.sampleCount >= TRAIT_MIN_SAMPLE) {
-		if (e.replyRatio >= 0.4) out.push('conversational');
-		else if (e.replyRatio < 0.15) out.push('monologue');
-		if ((e.nightRatio ?? 0) >= 0.3) out.push('night');
-		if (e.notesPerDay >= 5) out.push('prolific');
-		else if (e.notesPerDay < 1) out.push('quiet');
-		if ((e.imageRatio ?? 0) >= 0.3) out.push('visual');
-		if ((e.renoteRatio ?? 0) >= 0.5) out.push('renoter');
+		if (e.replyRatio >= 0.4) out.push("conversational");
+		else if (e.replyRatio < 0.15) out.push("monologue");
+		if ((e.nightRatio ?? 0) >= 0.3) out.push("night");
+		if (e.notesPerDay >= 5) out.push("prolific");
+		else if (e.notesPerDay < 1) out.push("quiet");
+		if ((e.imageRatio ?? 0) >= 0.3) out.push("visual");
+		if ((e.renoteRatio ?? 0) >= 0.5) out.push("renoter");
 	}
-	if (m.isCat) out.push('cat');
+	if (m.isCat) out.push("cat");
 	if (m.accountCreatedAt !== undefined) {
 		const age = now - m.accountCreatedAt;
-		if (age >= 3 * YEAR_MS) out.push('veteran');
-		else if (age <= NEWCOMER_MS) out.push('newcomer');
+		if (age >= 3 * YEAR_MS) out.push("veteran");
+		else if (age <= NEWCOMER_MS) out.push("newcomer");
 	}
 	return out;
 }

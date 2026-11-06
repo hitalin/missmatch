@@ -1,7 +1,7 @@
 /// <reference types="@sveltejs/kit" />
 /// <reference types="@cloudflare/workers-types" />
 
-import type { AuthUser } from '$lib/auth';
+import type { AuthUser } from "$lib/auth";
 
 declare global {
 	namespace App {

@@ -1,6 +1,12 @@
-import { PACE_HINTS, PACE_LABELS, paceOf, SCALE_LABELS, scaleOf } from '$lib/prefs';
-import { GENRE_LABELS, GENRES, type ServerProfile } from '$lib/types';
-import { STRICTNESS_LEVELS, TONE_LEVELS } from '$lib/vibe';
+import {
+	PACE_HINTS,
+	PACE_LABELS,
+	paceOf,
+	SCALE_LABELS,
+	scaleOf,
+} from "$lib/prefs";
+import { GENRE_LABELS, GENRES, type ServerProfile } from "$lib/types";
+import { STRICTNESS_LEVELS, TONE_LEVELS } from "$lib/vibe";
 
 // 言葉との噛み合い判定を Clef に頼む前に、埋め込みの類似度で候補を上位 K 件に絞る実験（評価用）。
 // 2026-10-24 の A/B（32 言葉、招待制まで 182 件、基準 = 全サーバー 13 バッチ recall@5 74% / @10 87%）:
@@ -12,13 +18,13 @@ import { STRICTNESS_LEVELS, TONE_LEVELS } from '$lib/vibe';
 
 // Workers AI の多言語埋め込みモデル。eval で比べて既定を決める（docs/PEOPLE.md §10）
 export const EMBED_MODELS = {
-	'bge-m3': '@cf/baai/bge-m3',
-	gemma: '@cf/google/embeddinggemma-300m',
-	plamo: '@cf/pfnet/plamo-embedding-1b',
-	qwen3: '@cf/qwen/qwen3-embedding-0.6b'
+	"bge-m3": "@cf/baai/bge-m3",
+	gemma: "@cf/google/embeddinggemma-300m",
+	plamo: "@cf/pfnet/plamo-embedding-1b",
+	qwen3: "@cf/qwen/qwen3-embedding-0.6b",
 } as const;
 export type EmbedModel = keyof typeof EMBED_MODELS;
-export const DEFAULT_EMBED_MODEL: EmbedModel = 'bge-m3';
+export const DEFAULT_EMBED_MODEL: EmbedModel = "bge-m3";
 // Clef に渡す候補の数。0 なら絞らず全サーバーを渡す（本番）。評価では 16 や 32 を試せる
 export const AFFINITY_CANDIDATES = 0;
 // 表の形を変えたら上げる
@@ -31,12 +37,15 @@ export type Embedder = (texts: string[]) => Promise<number[][]>;
 
 export function embedRunner(ai: Ai, model: EmbedModel): Embedder {
 	return async (texts) => {
-		const out = (await ai.run(EMBED_MODELS[model] as never, { text: texts } as never)) as {
+		const out = (await ai.run(
+			EMBED_MODELS[model] as never,
+			{ text: texts } as never,
+		)) as {
 			data?: number[][];
 		};
 		if (!out.data || out.data.length !== texts.length) {
 			throw new Error(
-				`embedding returned ${out.data?.length ?? 0} vectors for ${texts.length} texts`
+				`embedding returned ${out.data?.length ?? 0} vectors for ${texts.length} texts`,
 			);
 		}
 		return out.data;
@@ -44,17 +53,26 @@ export function embedRunner(ai: Ai, model: EmbedModel): Embedder {
 }
 
 const level = (levels: string[], v: number) =>
-	levels[Math.min(levels.length - 1, Math.max(0, Math.round(v * (levels.length - 1))))];
+	levels[
+		Math.min(
+			levels.length - 1,
+			Math.max(0, Math.round(v * (levels.length - 1))),
+		)
+	];
 
 // 噛み合い判定に渡す state と同じ情報を、埋め込み向けに 1 本の日本語にする
 export function serverText(p: ServerProfile): string {
 	const s = p.server;
 	const lines = [
 		`${s.name ?? s.host}（${s.host}）`,
-		(s.description ?? '').slice(0, 300),
-		s.serverRules.length > 0 ? `ルール: ${s.serverRules.join(' / ').slice(0, 200)}` : '',
+		(s.description ?? "").slice(0, 300),
+		s.serverRules.length > 0
+			? `ルール: ${s.serverRules.join(" / ").slice(0, 200)}`
+			: "",
 		`規模: ${SCALE_LABELS[scaleOf(s)]}、流速: ${PACE_LABELS[paceOf(s)]}（${PACE_HINTS[paceOf(s)]}）`,
-		s.ltlAvailable ? '' : 'ローカルタイムラインなし（他人の投稿が流れてこない）'
+		s.ltlAvailable
+			? ""
+			: "ローカルタイムラインなし（他人の投稿が流れてこない）",
 	];
 	const v = p.vibe;
 	if (v) {
@@ -62,18 +80,18 @@ export function serverText(p: ServerProfile): string {
 			.sort((a, b) => v.genre[b] - v.genre[a])
 			.map((g) => GENRE_LABELS[g]);
 		lines.push(
-			`空気: ${level(TONE_LEVELS, v.tone)}、ルールは${level(STRICTNESS_LEVELS, v.strictness)}`
+			`空気: ${level(TONE_LEVELS, v.tone)}、ルールは${level(STRICTNESS_LEVELS, v.strictness)}`,
 		);
-		if (v.newcomerFriendly >= 0.6) lines.push('初心者を歓迎する');
-		if (v.closedCommunity >= 0.6) lines.push('身内の付き合いが濃い');
-		if (v.nsfw >= 0.5) lines.push('成人向けの投稿がある');
-		if (topics.length > 0) lines.push(`話題: ${topics.join('、')}`);
+		if (v.newcomerFriendly >= 0.6) lines.push("初心者を歓迎する");
+		if (v.closedCommunity >= 0.6) lines.push("身内の付き合いが濃い");
+		if (v.nsfw >= 0.5) lines.push("成人向けの投稿がある");
+		if (topics.length > 0) lines.push(`話題: ${topics.join("、")}`);
 	}
-	return lines.filter((l) => l.length > 0).join('\n');
+	return lines.filter((l) => l.length > 0).join("\n");
 }
 
 export function queryText(turns: string[]): string {
-	return turns.join('\n');
+	return turns.join("\n");
 }
 
 // FNV-1a。説明文が変わったサーバーだけ埋め込み直すための印
@@ -83,7 +101,7 @@ export function textHash(text: string): string {
 		h ^= text.charCodeAt(i);
 		h = Math.imul(h, 0x01000193) >>> 0;
 	}
-	return h.toString(16).padStart(8, '0');
+	return h.toString(16).padStart(8, "0");
 }
 
 export interface EmbeddingTable {
@@ -109,7 +127,7 @@ export function cosine(a: number[], b: number[]): number {
 export function pickCandidates(
 	query: number[],
 	table: EmbeddingTable,
-	k: number
+	k: number,
 ): { candidates: string[]; others: Record<string, number> } {
 	const ranked = table.hosts
 		.map((host, i) => ({ host, sim: cosine(query, table.vectors[i]) }))
@@ -132,11 +150,16 @@ export function packTable(table: EmbeddingTable): string {
 		flat.set(v, i * dims);
 	});
 	const bytes = new Uint8Array(flat.buffer);
-	let binary = '';
+	let binary = "";
 	for (let i = 0; i < bytes.length; i += 0x8000) {
 		binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
 	}
-	return JSON.stringify({ hosts: table.hosts, hashes: table.hashes, dims, data: btoa(binary) });
+	return JSON.stringify({
+		hosts: table.hosts,
+		hashes: table.hashes,
+		dims,
+		data: btoa(binary),
+	});
 }
 
 export function unpackTable(raw: string | null): EmbeddingTable | null {
@@ -153,7 +176,7 @@ export function unpackTable(raw: string | null): EmbeddingTable | null {
 		for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
 		const flat = new Float32Array(bytes.buffer);
 		const vectors = parsed.hosts.map((_, i) =>
-			Array.from(flat.subarray(i * parsed.dims, (i + 1) * parsed.dims))
+			Array.from(flat.subarray(i * parsed.dims, (i + 1) * parsed.dims)),
 		);
 		return { hosts: parsed.hosts, hashes: parsed.hashes, vectors };
 	} catch {
@@ -165,7 +188,7 @@ export function unpackTable(raw: string | null): EmbeddingTable | null {
 export async function refreshTable(
 	profiles: ServerProfile[],
 	table: EmbeddingTable | null,
-	embedder: Embedder
+	embedder: Embedder,
 ): Promise<{ table: EmbeddingTable; embedded: number }> {
 	const texts = profiles.map((p) => serverText(p));
 	const hashes = texts.map(textHash);
@@ -173,7 +196,8 @@ export async function refreshTable(
 	const todo: number[] = [];
 	profiles.forEach((p, i) => {
 		const j = index.get(p.server.host);
-		if (j === undefined || table?.hashes[p.server.host] !== hashes[i]) todo.push(i);
+		if (j === undefined || table?.hashes[p.server.host] !== hashes[i])
+			todo.push(i);
 	});
 	const fresh = new Map<number, number[]>();
 	for (let i = 0; i < todo.length; i += EMBED_CHUNK) {
@@ -186,7 +210,8 @@ export async function refreshTable(
 	const next: EmbeddingTable = { hosts: [], hashes: {}, vectors: [] };
 	profiles.forEach((p, i) => {
 		const vector =
-			fresh.get(i) ?? (table ? table.vectors[index.get(p.server.host) as number] : null);
+			fresh.get(i) ??
+			(table ? table.vectors[index.get(p.server.host) as number] : null);
 		if (!vector) return;
 		next.hosts.push(p.server.host);
 		next.hashes[p.server.host] = hashes[i];
