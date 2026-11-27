@@ -33,6 +33,14 @@
 			.sort(byActivity)
 			.filter((_, i) => i % 3 === 0)
 			.slice(0, BACKDROP_CARDS)
+			.map((s) => ({
+				host: s.host,
+				name: s.name,
+				bannerUrl: s.bannerUrl,
+				iconUrl: s.iconUrl,
+				themeColor: s.themeColor,
+				url: `https://${s.host}`
+			}))
 	);
 
 	const SHOWN = 8; // モバイルは CSS で 5 個まで

@@ -1,7 +1,8 @@
 <script lang="ts">
 
 	// ランディングの背景（マッチングアプリの文法）: 明るい地に、実際のサーバーのカードが周縁に浮かび、
-	// 小さなハートが瞬く。中央の検索ボックスの周りは空け、本文の読みやすさを優先する。装飾なので支援技術からは隠す
+	// 小さなハートが瞬く。中央の検索ボックスの周りは空け、本文の読みやすさを優先する。装飾なので支援技術からは隠すが、
+	// カードは実在のサーバー・人なので、クリックすると本物のページ（新しいタブ）へ飛べる
 	// 浮かべるカード（サーバーでも人でもよい）
 	interface BackdropCard {
 		host: string;
@@ -9,6 +10,7 @@
 		bannerUrl: string | null;
 		iconUrl: string | null;
 		themeColor: string | null;
+		url: string | null; // 本物のページ（サーバーのトップ / Misskey のプロフィール）
 	}
 	let { servers = [] }: { servers?: BackdropCard[] } = $props();
 
@@ -63,10 +65,17 @@
 	<div class="field">
 		{#each SLOTS as slot, i (i)}
 			{@const s = servers[i]}
-			<div
+			<svelte:element
+				this={s?.url ? 'a' : 'div'}
+				href={s?.url ?? undefined}
+				target={s?.url ? '_blank' : undefined}
+				rel={s?.url ? 'noopener' : undefined}
+				tabindex={s?.url ? -1 : undefined}
+				title={s?.url ? `${s.name ?? s.host} を開く` : undefined}
 				class="card"
 				class:corner={slot.corner}
 				class:empty={!s}
+				class:link={!!s?.url}
 				style:left={slot.x}
 				style:top={slot.top}
 				style:bottom={slot.bottom}
@@ -82,7 +91,7 @@
 						<b>{s.name ?? s.host}</b>
 					</div>
 				{/if}
-			</div>
+			</svelte:element>
 		{/each}
 	</div>
 </div>
@@ -139,6 +148,19 @@
 	}
 	.card.empty {
 		opacity: 0.45;
+	}
+	/* 背景は pointer-events: none だが、本物のページに飛べるカードだけ受ける */
+	.card.link {
+		pointer-events: auto;
+		cursor: pointer;
+		color: #fff;
+		text-decoration: none;
+		transition: scale 0.2s ease, box-shadow 0.2s ease;
+	}
+	.card.link:hover {
+		scale: 1.05;
+		box-shadow: 0 18px 40px rgba(0, 0, 0, 0.3);
+		animation-play-state: paused;
 	}
 	.photo {
 		position: absolute;

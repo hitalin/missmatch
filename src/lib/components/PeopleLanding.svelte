@@ -52,7 +52,14 @@
 			.catch(() => {});
 	});
 	const cards = $derived(
-		users.map((u) => ({ host: u.host, name: u.name, bannerUrl: u.avatarUrl, iconUrl: null, themeColor: null }))
+		users.map((u) => ({
+			host: u.host,
+			name: u.name,
+			bannerUrl: u.avatarUrl,
+			iconUrl: null,
+			themeColor: null,
+			url: `https://${u.host}/@${encodeURIComponent(u.username)}`
+		}))
 	);
 	let text = $state('');
 	const go = (t: string) => onsubmit(t.trim().slice(0, MAX_INTENT_LENGTH));
