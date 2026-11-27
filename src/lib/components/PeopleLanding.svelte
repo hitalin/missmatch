@@ -54,7 +54,7 @@
 	const cards = $derived(
 		users.map((u) => ({
 			host: u.host,
-			name: u.name,
+			name: `@${u.username}@${u.host}`, // 表示名ではなく acct（誰のアカウントか一目で分かるように）
 			bannerUrl: u.avatarUrl,
 			iconUrl: null,
 			themeColor: null,
