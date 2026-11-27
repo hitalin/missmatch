@@ -4,7 +4,7 @@
 	import { GENRE_LABELS } from '$lib/types';
 	import Icon from './Icon.svelte';
 
-	// 人のカード。サーバーのカード（ServerCard）と同じ形: 全面にバナー（無ければアバターをぼかした地）、
+	// 人のカード。サーバーのカード（ServerCard）と同じ形: 全面にバナー（無ければアバターをそのまま全面に）、
 	// 右上のピル、左上の帯、下部にアイコン・名前・host・チップ・説明。中身は Misskey のプロフィールそのもので、
 	// AI の採点は出さず、事実（あなたをフォロー / 反応 / フォロー先のフォロー先 / 共通のフォロー先 / 同じサーバー）と、
 	// 投稿のしかた・Misskey の帯（本人が出すと決めた分）だけを出す。非参加者は出どころ（サーバーのおすすめ / あなたの周り）を左上に
@@ -28,7 +28,8 @@
 	{#if card.bannerUrl}
 		<img class="photo" src={card.bannerUrl} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" draggable="false" referrerpolicy="no-referrer" />
 	{:else}
-		<img class="photo blur" src={card.avatarUrl} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" draggable="false" referrerpolicy="no-referrer" />
+		<!-- バナーが無い人はアバターをそのまま全面に（Misskey のアバターはイラストが多く、大きく出しても成立する）。ぼかしは使わない -->
+		<img class="photo portrait" src={card.avatarUrl} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" draggable="false" referrerpolicy="no-referrer" />
 	{/if}
 	<div class="scrim"></div>
 
@@ -46,7 +47,9 @@
 
 	<div class="bottom">
 		<div class="who">
-			<img class="icon" src={card.avatarUrl} alt="" width="52" height="52" loading="lazy" draggable="false" referrerpolicy="no-referrer" />
+			{#if card.bannerUrl}
+				<img class="icon" src={card.avatarUrl} alt="" width="52" height="52" loading="lazy" draggable="false" referrerpolicy="no-referrer" />
+			{/if}
 			<div class="names">
 				<h2>{card.name}</h2>
 				<p class="host">@{card.username}@{card.host}</p>
@@ -82,10 +85,8 @@
 		height: 100%;
 		object-fit: cover;
 	}
-	.photo.blur {
-		filter: blur(24px) saturate(1.2);
-		transform: scale(1.2);
-		opacity: 0.8;
+	.photo.portrait {
+		object-position: center 30%; /* 顔は上寄りに描かれることが多い */
 	}
 	.scrim {
 		position: absolute;
