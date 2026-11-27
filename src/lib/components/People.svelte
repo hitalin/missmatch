@@ -61,7 +61,8 @@ import PeopleSettings from './PeopleSettings.svelte';
 	let joinError = $state('');
 	let joining = false;
 	const allTurns = $derived([query, ...turns].filter((t) => t.length > 0));
-	const browsing = $derived(query.length > 0); // 言葉があればデッキ、無ければランディング
+	let browseAll = $state(false); // 言葉なしで見る（参加者 + 本人のサーバーが知る人）
+	const browsing = $derived(query.length > 0 || browseAll); // 言葉があるか「言葉なしで見る」ならデッキ、無ければランディング
 	let cards = $state.raw<Card[]>([]);
 	let refused = $state(false);
 	let deckGen = $state(0);
@@ -179,7 +180,23 @@ import PeopleSettings from './PeopleSettings.svelte';
 			return;
 		}
 		if (!status?.me && !(await autoJoin())) return;
+		browseAll = false;
 		onsearch(text);
+	}
+	// 言葉なしで見る: 参加者と、本人のサーバーが知る人（池）を並び順だけで。言葉で絞れるのは参加者だけなので、ここが池の入口
+	const BROWSE_KEY = 'missmatch:people:browse';
+	async function browse() {
+		if (!user) {
+			sessionStorage.setItem(BROWSE_KEY, '1');
+			onlogin();
+			return;
+		}
+		if (!status?.me && !(await autoJoin())) return;
+		browseAll = true;
+	}
+	function clear() {
+		browseAll = false;
+		onclear();
 	}
 	// 打つ手が止まったら希望の読み取りを先に始める（結果は言葉ごとに 7 日キャッシュされ、送ったときに効く）
 	const prefetched = new Set<string>();
@@ -201,7 +218,7 @@ import PeopleSettings from './PeopleSettings.svelte';
 	}
 	// 言葉の並び（送る・足す・外す・過去の検索を開く）か探す側の条件が変わったら、参加済みならデッキを集め直す
 	$effect(() => {
-		const key = allTurns.join('\n') + JSON.stringify(peopleStore.filters);
+		const key = allTurns.join('\n') + JSON.stringify(peopleStore.filters) + String(browseAll);
 		if (!browsing || !status?.me) return;
 		untrack(() => {
 			void key;
@@ -220,7 +237,10 @@ import PeopleSettings from './PeopleSettings.svelte';
 		if (!user || !status || status.me) return;
 		const pending = sessionStorage.getItem(PENDING_KEY);
 		sessionStorage.removeItem(PENDING_KEY);
+		const wantBrowse = sessionStorage.getItem(BROWSE_KEY) === '1';
+		sessionStorage.removeItem(BROWSE_KEY);
 		if (pending) search(pending);
+		else if (wantBrowse) browse();
 		else autoJoin();
 	});
 	// 参加が確認できたら・タブを変えたらマッチを確認する。デッキは言葉を送ったときなど明示の操作でだけ集める
@@ -324,17 +344,21 @@ import PeopleSettings from './PeopleSettings.svelte';
 </script>
 
 {#if tab === 'discover' && !browsing}
-	<PeopleLanding {mode} {onmode} loggedIn={!!user} count={status?.count ?? null} error={joinError} aiNote={status?.self?.preventAiLearning ?? false} onsubmit={search} onsettle={(t) => prefetchIntent([t])} />
+	<PeopleLanding {mode} {onmode} loggedIn={!!user} count={status?.count ?? null} error={joinError} aiNote={status?.self?.preventAiLearning ?? false} onsubmit={search} onbrowse={browse} onsettle={(t) => prefetchIntent([t])} />
 {:else if !status?.me}
 	<section class="panel block"><p class="muted">{joinError || '参加すると、ここに' + (tab === 'likes' ? 'いいねした人' : tab === 'passed' ? 'よくないねした人' : 'あなたの参加状態') + 'が出ます。'}</p></section>
 {:else if tab === 'discover'}
-	<SearchBar {turns} reading={deckLoading} {ondrop} />
+	{#if allTurns.length > 0}
+		<SearchBar {turns} reading={deckLoading} {ondrop} />
+	{:else}
+		<p class="browse-note">言葉なしで見ています: 参加者と、あなたのサーバーが知っている人（フォロワー・反応した人・友達のフォロー先・サーバーのおすすめ）。<button class="link" onclick={clear}>言葉で探す</button></p>
+	{/if}
 	{#if deckLoading && cards.length === 0}
 		<div class="loading"><Spinner label="カードを集めています" /><p class="muted">Clef で読み取り中</p></div>
 	{:else if deckError}
 		<p class="banner">カードを取得できません（{deckError}）。<button class="link" onclick={loadDeck}>再試行</button></p>
 	{:else if refused}
-		<div class="panel block"><p>この言葉では探せません。話題や趣味、話し方を手がかりにしてください。</p><button class="btn secondary" onclick={onclear}>言葉を消す</button></div>
+		<div class="panel block"><p>この言葉では探せません。話題や趣味、話し方を手がかりにしてください。</p><button class="btn secondary" onclick={clear}>言葉を消す</button></div>
 	{:else}
 		{#key deckGen}
 			<Discover
@@ -347,8 +371,8 @@ import PeopleSettings from './PeopleSettings.svelte';
 				onundo={(c, action) => (action === 'like' ? peopleStore.unlike(c.acct) : peopleStore.restore(c.acct))}
 				onexhausted={loadDeck}
 				onsettings={loadDeck}
-				emptyTitle={allTurns.length > 0 ? 'この言葉に合う人はいまはいません' : 'いまは出せる人がいません'}
-				emptyHint={allTurns.length > 0 ? '言葉で絞れるのは参加者だけです。言葉を消すと、あなたのサーバーが知っている人も出ます。' : 'Misskey でフォローや反応が増えると、その周りの人が出ます。'}
+				emptyTitle={allTurns.length > 0 ? 'この言葉に合う参加者はいまはいません' : 'いまは出せる人がいません'}
+				emptyHint={allTurns.length > 0 ? '言葉で絞れるのは参加者だけです。' : 'Misskey でフォローや反応が増えると、その周りの人が出ます。'}
 				doneTitle="今日のカードは見終わりました"
 				doneHint="いいねした人は いいね タブから Misskey でフォローできます。"
 				settingsLabel="もう一度集める"
@@ -359,7 +383,7 @@ import PeopleSettings from './PeopleSettings.svelte';
 					<PersonDetails card={c} {full} canFollow={status?.canFollow ?? false} onfollow={follow} onreport={reportCard} onlike={full ? like : undefined} />
 				{/snippet}
 				{#snippet composer()}
-					<PromptBox bind:value={draft} label="言葉を足して絞る" placeholder="言葉を足して絞る（例: 深夜によく起きている人）" onsubmit={refine} onsettle={(t) => prefetchIntent([...allTurns, t])}>
+					<PromptBox bind:value={draft} label={allTurns.length > 0 ? '言葉を足して絞る' : '言葉で探す（参加者だけ）'} placeholder={allTurns.length > 0 ? '言葉を足して絞る（例: 深夜によく起きている人）' : '言葉で探す（例: 深夜に小説の話をしたい）'} onsubmit={allTurns.length > 0 ? refine : search} onsettle={(t) => prefetchIntent([...allTurns, t])}>
 						{#snippet left()}<span>参加 {status?.count ?? 0} 人 · いいね {peopleStore.liked.length}</span>{/snippet}
 					</PromptBox>
 				{/snippet}
@@ -425,6 +449,14 @@ import PeopleSettings from './PeopleSettings.svelte';
 		align-items: center;
 		justify-content: center;
 		gap: 10px;
+	}
+	.browse-note {
+		margin: 0 0 10px;
+		padding: 8px 12px;
+		border-radius: var(--radius);
+		background: var(--panel-2);
+		font-size: 0.8rem;
+		color: var(--fg-muted);
 	}
 	.banner {
 		margin: 0 0 10px;

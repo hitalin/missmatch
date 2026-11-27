@@ -32,6 +32,7 @@ export interface Pool {
 	builtAt: number;
 	friends: { id: string; followingCount: number | undefined }[]; // 自分のフォロー先（2 ホップの出発点）
 	cursor: number; // friends のうち読み終えた数
+	reactionsDone: boolean; // 反応した人を数え終えた
 	entries: Record<string, PoolEntry>; // acct →
 }
 

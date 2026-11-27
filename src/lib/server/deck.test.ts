@@ -138,7 +138,7 @@ function api(
 			if (
 				endpoint === "users" ||
 				endpoint === "pinned-users" ||
-				endpoint === "i/notifications" ||
+				endpoint === "users/notes" ||
 				endpoint === "users/following"
 			)
 				return [];
@@ -261,6 +261,7 @@ describe("buildDeck", () => {
 				builtAt: now,
 				friends: [],
 				cursor: 0,
+				reactionsDone: true,
 				entries: {
 					"g@z": { id: "x:g@z", username: "g", host: "z", fof: 1, fofCount: 3 },
 				},
@@ -369,6 +370,7 @@ describe("buildDeck", () => {
 				builtAt: now,
 				friends: [],
 				cursor: 0,
+				reactionsDone: true,
 				entries: {
 					"fan@y": entry("fan@y", { followsYou: true }),
 					"fof@z": entry("fof@z", { fof: 1, fofCount: 3 }),

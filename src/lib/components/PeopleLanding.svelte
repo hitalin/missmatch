@@ -17,6 +17,7 @@
 		error = '',
 		aiNote = false,
 		onsubmit,
+		onbrowse,
 		onsettle
 	}: {
 		mode: 'server' | 'people';
@@ -26,6 +27,7 @@
 		error?: string;
 		aiNote?: boolean;
 		onsubmit: (text: string) => void;
+		onbrowse: () => void; // 言葉なしで見る（参加者 + 本人のサーバーが知る人）
 		onsettle?: (text: string) => void; // 打つ手が止まったときの言葉（送られる前に希望の読み取りを始める）
 	} = $props();
 
@@ -106,6 +108,7 @@
 				<li><button class="chip ghost" onclick={() => go(ex)}>{ex}</button></li>
 			{/each}
 		</ul>
+		<p class="browse"><button class="link" onclick={onbrowse}>言葉なしで見る</button><span class="muted">（あなたのサーバーが知っている人も出ます。言葉で絞れるのは参加者だけ）</span></p>
 		{#if error}<p class="err">{error}</p>{/if}
 		{#if aiNote}<p class="note">判定に使う AI はノートを学習しません（AI 学習の防止をオンにしている方へ）</p>{/if}
 	</div>
@@ -165,6 +168,23 @@
 	}
 	.search {
 		width: 100%;
+	}
+	.browse {
+		margin: 4px 0 0;
+		font-size: 0.82rem;
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 4px;
+	}
+	.browse .link {
+		border: none;
+		background: none;
+		padding: 0;
+		color: var(--accent-fg);
+		font-weight: 700;
+		cursor: pointer;
+		text-decoration: underline;
 	}
 	.examples {
 		list-style: none;
