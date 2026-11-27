@@ -102,9 +102,12 @@ function api(
 						username: acct.split("@")[0],
 						host: acct.split("@")[1],
 						name: `Name of ${acct.split("@")[0]}`,
-						description: `bio of ${acct.split("@")[0]}`,
+						// silent* は bio も固定ノートも無い人（Clef に読ませる材料が無い）
+						description: acct.startsWith("silent")
+							? ""
+							: `bio of ${acct.split("@")[0]}`,
 						fields: [],
-						pinnedNotes: [{ text: "pinned" }],
+						pinnedNotes: acct.startsWith("silent") ? [] : [{ text: "pinned" }],
 						isLocked: acct.startsWith("locked"),
 						isFollowing: false,
 						isFollowed: (opts.followed ?? []).includes(acct),
@@ -230,7 +233,7 @@ describe("buildDeck", () => {
 				return {
 					answers: Object.fromEntries(
 						keys
-							.filter((k) => k.startsWith("fit.") && k !== "fit.silent@z")
+							.filter((k) => k.startsWith("fit."))
 							.map((k) => [
 								k,
 								{ type: "noul", noul: k === "fit.nov@y" ? 0.9 : 0.2 },
@@ -253,7 +256,7 @@ describe("buildDeck", () => {
 			member("cook", "y", { estimate: est({ food: 0.9 }) }),
 			member("nov", "y", { estimate: est({ writing: 0.9 }) }),
 		]);
-		// 池の人も母集団。bio と固定ノートを Clef に読ませ、読めた人だけ噛み合いで並ぶ（読まれなかった silent は出さない）
+		// 池の人も母集団。bio と固定ノートを Clef に読ませ、読めた人だけ噛み合いで並ぶ（材料の無い silent は読ませず出さない）
 		await d.kv.put(
 			"pool:v1:x:id-me",
 			JSON.stringify({
@@ -287,11 +290,27 @@ describe("buildDeck", () => {
 			).state.people
 				.map((p) => p.acct)
 				.sort(),
-		).toEqual(["cook@y", "g@z", "nov@y", "silent@z"]);
+		).toEqual(["cook@y", "g@z", "nov@y"]);
 		expect(runner).toHaveBeenCalledTimes(2); // 希望 1 回 + 噛み合い 1 バッチ
 		// 同じ言葉なら希望の読み取りは使い回す
 		await buildDeck(d, viewer, new Set(), ["深夜に小説の話をしたい"]);
 		expect(runner).toHaveBeenCalledTimes(2);
+		// スワイプで候補が入れ替わっても、読んだ人の噛み合いは 1 人ずつ使い回す（Clef を呼ばない）
+		const after = await buildDeck(d, viewer, new Set(["nov@y"]), [
+			"深夜に小説の話をしたい",
+		]);
+		expect(after.cards.map((c) => c.acct)).toEqual(["cook@y", "g@z"]);
+		expect(runner).toHaveBeenCalledTimes(2);
+		// 新しい候補が入ったときは、その人だけ読む
+		await seed(d, [member("fresh", "y", { estimate: est({ writing: 0.5 }) })]);
+		await buildDeck(d, viewer, new Set(["nov@y"]), ["深夜に小説の話をしたい"]);
+		expect(runner).toHaveBeenCalledTimes(3);
+		const lastPeople = (
+			runner.mock.calls[2][0] as unknown as {
+				state: { people: { acct: string }[] };
+			}
+		).state.people.map((p) => p.acct);
+		expect(lastPeople).toEqual(["fresh@y"]);
 	});
 	it("例文の希望の読み取りを温める。読んであるものは飛ばす", async () => {
 		const runner = vi.fn(async () => ({

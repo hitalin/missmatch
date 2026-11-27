@@ -255,6 +255,7 @@ async function followingOf(
 const AFFINITY_CANDIDATES = 48; // 言葉で絞るとき Clef に渡す上限（3 バッチ。参加者数に依存しない）
 const GUEST_TOP = 150; // 池から関係を取りに行く人数（保存した信号の上位。users/show 2 往復）
 const GUEST_EXPLORE = 30; // 加えて無作為に（露出を回す）
+const FIT_TABLE_MAX = 500; // 言葉ごとに覚えておく噛み合いの人数
 const PEOPLE_INTENT_TTL_SECONDS = 60 * 60 * 24 * 7;
 
 // 言葉 → 希望（話題 15 軸・会話の型・夜型・投稿量・拒否）。言葉ごとに 1 回で、7 日使い回す
@@ -432,24 +433,58 @@ export async function buildDeck(
 				nightRatio: m.estimate?.nightRatio,
 			};
 		});
-		const key = `intent:people:v2:${await sha(turns.join("\n"))}:${await sha(top.map((r) => `${r.member.acct}:${r.member.estimate?.at ?? 0}`).join(","))}`;
-		let result: { refused: boolean; affinity: Record<string, number> } | null =
-			null;
-		const cached = await deps.kv.get(key);
-		if (cached) result = JSON.parse(cached) as typeof result;
-		if (!result) {
+		// 噛み合いは言葉ごとに 1 人ずつ 7 日使い回す（`fit:v1:{言葉}` に acct → 値の表。参加者は推定の時刻、池の人は bio と固定ノートの
+		// ハッシュが版）。スワイプで候補が入れ替わっても、新しく入った人だけ Clef に読ませる
+		const fitKey = `fit:v1:${await sha(turns.join("\n"))}`;
+		const stored = JSON.parse((await deps.kv.get(fitKey)) ?? "{}") as Record<
+			string,
+			{ v: number; ver: string; at: number }
+		>;
+		const versions = new Map<string, string>();
+		for (const p of people) {
+			const m = top.find((r) => r.member.acct === p.acct)?.member as Member;
+			versions.set(
+				p.acct,
+				guestAccts.has(p.acct)
+					? await sha(`${p.description}\n${p.pinned.join("\n")}`)
+					: String(m.estimate?.at ?? 0),
+			);
+		}
+		const affinity: Record<string, number> = {};
+		const unread = people.filter((p) => {
+			const hit = stored[p.acct];
+			if (hit && hit.ver === versions.get(p.acct)) {
+				affinity[p.acct] = hit.v;
+				return false;
+			}
+			return true;
+		});
+		let result = { refused: false, affinity };
+		if (unread.length > 0) {
 			const { outputs, failed } = await runAffinity(
 				deps.runner,
-				buildPeopleAffinityRequests(turns, people),
+				buildPeopleAffinityRequests(turns, unread),
 			);
-			result = parsePeopleAffinity(
+			const fresh = parsePeopleAffinity(
 				outputs,
-				people.map((p) => p.acct),
+				unread.map((p) => p.acct),
 			);
-			if (failed === 0)
-				await deps.kv.put(key, JSON.stringify(result), {
-					expirationTtl: PEOPLE_INTENT_TTL_SECONDS,
-				});
+			result = {
+				refused: fresh.refused,
+				affinity: { ...affinity, ...fresh.affinity },
+			};
+			if (!fresh.refused && Object.keys(fresh.affinity).length > 0) {
+				for (const [acct, v] of Object.entries(fresh.affinity))
+					stored[acct] = { v, ver: versions.get(acct) as string, at: now };
+				// 表が膨らみ続けないよう古い順に落とす
+				const keep = Object.entries(stored)
+					.sort((x, y) => y[1].at - x[1].at)
+					.slice(0, FIT_TABLE_MAX);
+				if (failed === 0 || keep.length > 0)
+					await deps.kv.put(fitKey, JSON.stringify(Object.fromEntries(keep)), {
+						expirationTtl: PEOPLE_INTENT_TTL_SECONDS,
+					});
+			}
 		}
 		refused = result.refused;
 		if (!refused) {

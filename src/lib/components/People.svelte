@@ -216,12 +216,15 @@ import PeopleSettings from './PeopleSettings.svelte';
 		draft = '';
 		onrefine(t);
 	}
-	// 言葉の並び（送る・足す・外す・過去の検索を開く）か探す側の条件が変わったら、参加済みならデッキを集め直す
+	// 言葉の並び（送る・足す・外す・過去の検索を開く）か探す側の条件が変わったら、参加済みならデッキを集め直す。
+	// peopleStore はいいね・よくないねのたびに状態を差し替えるので、鍵が本当に変わったときだけ（スワイプで集め直さない）
+	let deckKey = '';
 	$effect(() => {
 		const key = allTurns.join('\n') + JSON.stringify(peopleStore.filters) + String(browseAll);
 		if (!browsing || !status?.me) return;
 		untrack(() => {
-			void key;
+			if (key === deckKey) return;
+			deckKey = key;
 			cards = [];
 			refused = false;
 			loadDeck();
