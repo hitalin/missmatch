@@ -6,17 +6,22 @@
 
 	// 人のカード。サーバーのカード（ServerCard）と同じ形: 全面にバナー（無ければアバターをぼかした地）、
 	// 右上のピル、左上の帯、下部にアイコン・名前・host・チップ・説明。中身は Misskey のプロフィールそのもので、
-	// AI の採点は出さず、事実（あなたをフォロー / 共通のフォロー先 / 同じサーバー）と、投稿のしかた・Misskey の帯（本人が出すと決めた分）だけを出す
+	// AI の採点は出さず、事実（あなたをフォロー / 反応 / フォロー先のフォロー先 / 共通のフォロー先 / 同じサーバー）と、
+	// 投稿のしかた・Misskey の帯（本人が出すと決めた分）だけを出す。非参加者は出どころ（サーバーのおすすめ / あなたの周り）を左上に
 	let { card, eager = false }: { card: Card; eager?: boolean } = $props();
 	const hue = $derived([...card.host].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0));
 	const fallback = $derived(`linear-gradient(160deg, hsl(${hue} 55% 42%) 0%, hsl(${(hue + 40) % 360} 60% 22%) 100%)`);
 	const reasons = $derived(
 		[
 			card.badges.followsYou ? 'あなたをフォローしています' : null,
+			card.badges.reacted ? 'あなたのノートに反応しました' : null,
+			card.badges.fof >= 1 ? `あなたのフォロー先 ${card.badges.fof} 人がフォロー` : null,
 			card.badges.common >= 2 ? `共通のフォロー先 ${card.badges.common} 人` : null,
 			card.badges.sameHost ? '同じサーバー' : null
 		].filter((r): r is string => r !== null)
 	);
+	// 非参加者の出どころ: サーバーの Explore に載っている人か、あなたの周り（フォロワー・反応・フォロー先のフォロー先）
+	const origin = $derived(card.participant ? null : card.badges.recommended ? 'サーバーのおすすめ' : 'あなたの周り');
 </script>
 
 <article class="card" style:background={fallback}>
@@ -29,10 +34,13 @@
 
 	{#if card.badges.followsYou}
 		<div class="pill love" aria-label="あなたをフォローしています"><Icon name="heart" size={14} filled /><small>フォロー中</small></div>
+	{:else if card.badges.fof >= 1}
+		<div class="pill" aria-label="あなたのフォロー先 {card.badges.fof} 人がフォロー"><Icon name="user" size={14} /><small>友達</small>{card.badges.fof}<small>人</small></div>
 	{:else if card.badges.common >= 2}
 		<div class="pill" aria-label="共通のフォロー先 {card.badges.common} 人"><Icon name="user" size={14} /><small>共通</small>{card.badges.common}<small>人</small></div>
 	{/if}
 	<div class="badges">
+		{#if origin}<div class="badge origin">{origin}</div>{/if}
 		{#if card.isLocked}<div class="badge">🔒 フォローは承認制</div>{/if}
 	</div>
 
@@ -124,6 +132,11 @@
 		padding: 5px 10px;
 		font-size: 0.75rem;
 		font-weight: 700;
+	}
+	.badge.origin {
+		background: rgba(255, 255, 255, 0.85);
+		color: #000;
+		border-color: transparent;
 	}
 	.bottom {
 		position: absolute;

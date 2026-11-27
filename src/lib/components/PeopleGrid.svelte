@@ -66,14 +66,15 @@
 		avatarUrl: avatar(p.host, p.username),
 		bannerUrl: null,
 		chips: [],
-		badges: { followsYou: relations[p.acct]?.isFollowed ?? false, common: 0, sameHost: false },
+		badges: { followsYou: relations[p.acct]?.isFollowed ?? false, common: 0, sameHost: false, fof: 0, reacted: false, recommended: false },
 		description: '',
 		fields: [],
 		pinned: [],
 		noteIds: ['_'],
 		profileOnly: false,
 		isLocked: false,
-		traits: []
+		traits: [],
+		participant: true
 	});
 </script>
 

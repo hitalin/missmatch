@@ -5,7 +5,7 @@
 	import Icon from './Icon.svelte';
 
 	// 右パネル（compact）とシート（full）。bio・プロフィール欄・固定ノート・代表ノート（相手本人のトークンで取る）。
-	// AI の判定値は出さない。full のときだけフォローと通報のボタン
+	// AI の判定値は出さない。full のときだけフォローと通報のボタン。非参加者（本人のサーバーが知る人）は代表ノートが無く、通報も無い
 	let {
 		card,
 		full = false,
@@ -65,7 +65,10 @@
 		</div>
 	</div>
 	<ul class="facts">
+		{#if !card.participant}<li class="origin">{card.badges.recommended ? 'サーバーのおすすめ' : 'あなたの周り'}</li>{/if}
 		{#if card.badges.followsYou}<li class="you">あなたをフォローしています</li>{/if}
+		{#if card.badges.reacted}<li class="you">あなたのノートに反応しました</li>{/if}
+		{#if card.badges.fof >= 1}<li>あなたのフォロー先 {card.badges.fof} 人がフォロー</li>{/if}
 		{#if card.badges.common >= 2}<li>共通のフォロー先 {card.badges.common} 人</li>{/if}
 		{#if card.badges.sameHost}<li>同じサーバー</li>{/if}
 		{#each card.chips as c (c)}<li>{GENRE_LABELS[c]}</li>{/each}
@@ -105,6 +108,9 @@
 			{#if onlike}<button class="btn secondary" onclick={onlike}><Icon name="heart" size={15} filled /> いいね</button>{/if}
 		</div>
 		{#if followMsg && followMsg !== '…'}<p class="msg">{followMsg}</p>{/if}
+		{#if !card.participant}
+			<p class="muted small">missmatch の参加者ではありません。この人のノートは読まず、プロフィールだけを出しています。迷惑な相手は Misskey のミュート・ブロックで。</p>
+		{:else}
 		<div class="report">
 			{#if !reporting}
 				<button class="link" onclick={() => (reporting = true)}>通報する</button>
@@ -116,6 +122,7 @@
 			{/if}
 			{#if reportMsg}<p class="msg">{reportMsg}</p>{/if}
 		</div>
+		{/if}
 	{/if}
 </div>
 
@@ -168,6 +175,10 @@
 	.facts li.you {
 		background: var(--love-soft);
 		color: var(--love);
+	}
+	.facts li.origin {
+		background: var(--accent-soft);
+		color: var(--accent-fg);
 	}
 	.bio {
 		margin: 0;

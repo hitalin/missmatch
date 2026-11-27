@@ -11,6 +11,7 @@ import {
 	type DeckFilters,
 	type Detail,
 	matchesOf,
+	type Network,
 	pickDeck,
 	type Relation,
 	rankCandidates,
@@ -24,6 +25,12 @@ import {
 	parsePeopleAffinity,
 	parsePeopleIntent,
 } from "$lib/people-intent";
+import {
+	acctOf,
+	guestMember,
+	type PoolEntry,
+	preRankPool,
+} from "$lib/people-pool";
 import { cleanNoteText } from "$lib/sample";
 import type { Genre } from "$lib/types";
 import type { ClefInput } from "$lib/vibe";
@@ -35,6 +42,7 @@ import {
 	updateMember,
 } from "./members";
 import type { MisskeyApiError } from "./misskey";
+import { ensurePool } from "./pool";
 
 // デッキ・フォロー・マッチ・通報（docs/PEOPLE.md v6.4 §4・§4a・§5）。
 // 相手のサーバーへ未認証で行かない。関係と bio は閲覧者本人のサーバーの users/show（userIds バッチ）で読み、
@@ -44,22 +52,36 @@ export async function cardFor(
 	viewer: Viewer,
 	acct: string,
 ): Promise<{ card: Card; relation: Relation } | null> {
-	const m = await findMember(deps.kv, acct);
-	if (!m || m.hidden) return null;
+	const found = await findMember(deps.kv, acct);
+	if (found?.hidden) return null;
 	const id = (await resolveIds(deps, viewer, [acct])).get(acct);
 	if (!id) return null;
 	const d = (await fetchDetailed(deps, viewer, [id])).get(id);
 	if (!d) return null;
+	// 参加者でなければ閲覧者のサーバーが知るプロフィールだけのカード（いいねした池の人）
+	const m = found ?? guestMember(entryOf(acct, id));
 	const badges: Badges = {
+		...NO_BADGES,
 		followsYou: d.isFollowed,
-		common: 0,
 		sameHost: m.host === viewer.member.host,
 	};
 	return {
-		card: toCard(m, d, badges, (deps.now ?? Date.now)()),
+		card: toCard(m, d, badges, (deps.now ?? Date.now)(), !!found),
 		relation: relationOf(d),
 	};
 }
+const NO_BADGES: Badges = {
+	followsYou: false,
+	common: 0,
+	sameHost: false,
+	fof: 0,
+	reacted: false,
+	recommended: false,
+};
+const entryOf = (acct: string, id: string): PoolEntry => {
+	const [username, host] = acct.split("@");
+	return { id, username, host, fof: 0, fofCount: 0 };
+};
 
 // 代表ノートは相手本人のトークンで相手のサーバーから読む
 
@@ -84,6 +106,7 @@ export interface Card {
 	profileOnly: boolean;
 	isLocked: boolean;
 	traits: Trait[]; // 投稿のしかた・Misskey の事実の帯（本人が隠したものを除く）
+	participant: boolean; // 参加者か（false なら本人のサーバーが知る人。代表ノート・話題・通報は無い）
 }
 
 const RESOLVE_TTL_SECONDS = 60 * 60 * 24 * 30;
@@ -142,6 +165,9 @@ async function resolveIds(
 
 interface Detailed {
 	id: string;
+	username: string;
+	host: string | null;
+	name: string | null;
 	bannerUrl?: string | null;
 	description: string | null;
 	fields: { name: string; value: string }[];
@@ -177,11 +203,17 @@ async function fetchDetailed(
 	}
 	return out;
 }
-const toCard = (m: Member, d: Detailed, badges: Badges, now: number): Card => ({
+const toCard = (
+	m: Member,
+	d: Detailed,
+	badges: Badges,
+	now: number,
+	participant = true,
+): Card => ({
 	acct: m.acct,
 	host: m.host,
 	username: m.username,
-	name: m.name,
+	name: m.name || d.name || m.username, // 非参加者の名前は置いていないので閲覧者のサーバーから
 	avatarUrl: avatarUrlOf(m.host, m.username),
 	bannerUrl: d.bannerUrl ?? null,
 	chips: m.chips,
@@ -196,6 +228,7 @@ const toCard = (m: Member, d: Detailed, badges: Badges, now: number): Card => ({
 	profileOnly: m.profileOnly,
 	isLocked: d.isLocked,
 	traits: visibleTraits(m, now),
+	participant,
 });
 const relationOf = (d: Detailed): Relation => ({
 	isFollowing: d.isFollowing,
@@ -220,6 +253,8 @@ async function followingOf(
 }
 
 const AFFINITY_CANDIDATES = 48; // 言葉で絞るとき Clef に渡す上限（3 バッチ。参加者数に依存しない）
+const GUEST_TOP = 150; // 池から関係を取りに行く人数（保存した信号の上位。users/show 2 往復）
+const GUEST_EXPLORE = 30; // 加えて無作為に（露出を回す）
 const PEOPLE_INTENT_TTL_SECONDS = 60 * 60 * 24 * 7;
 
 // 言葉 → 希望（話題 15 軸・会話の型・夜型・投稿量・拒否）。言葉ごとに 1 回で、7 日使い回す
@@ -282,7 +317,8 @@ export async function buildDeck(
 	} = {},
 ): Promise<{ cards: Card[]; count: number; refused: boolean }> {
 	const me = viewer.member;
-	const all = (await listMembers(deps.kv)).filter((m) => !m.hidden);
+	const everyone = await listMembers(deps.kv);
+	const all = everyone.filter((m) => !m.hidden);
 	// 言葉があれば希望に読む。Misskey への往復（解決・関係）と独立なので並べて走らせ、断る言葉なら結果を捨てる
 	const intentPromise =
 		turns.length > 0 ? readPeopleIntent(deps, turns) : Promise.resolve(null);
@@ -295,22 +331,57 @@ export async function buildDeck(
 	const candidates = all.filter(
 		(m) => m.acct !== me.acct && !exclude.has(m.acct),
 	);
+	// 参加者の外側: 本人のサーバーが知る人の池（§4b）。参加者（非表示も）と重なる人は池からは出さない。
+	// 言葉があるときは出さない（推定が無く言葉で絞れないので、絞った結果に混ぜると嘘になる）。信号（友達がフォロー・反応）は参加者にも使う
+	const pool = await ensurePool(deps, viewer).catch((e) => {
+		console.error("[people] pool", (e as Error).message);
+		return null;
+	});
+	const memberAccts = new Set(everyone.map((m) => m.acct));
+	const guestEntries =
+		turns.length > 0
+			? []
+			: preRankPool(
+					Object.values(pool?.entries ?? {}).filter((e) => {
+						const acct = acctOf(e);
+						return (
+							acct !== me.acct && !memberAccts.has(acct) && !exclude.has(acct)
+						);
+					}),
+					me.host,
+					(deps.now ?? Date.now)(),
+					GUEST_TOP,
+					GUEST_EXPLORE,
+					options.rand,
+				);
+	const guests = guestEntries.map(guestMember);
+	const guestAccts = new Set(guests.map((g) => g.acct));
 	const ids = await resolveIds(
 		deps,
 		viewer,
 		candidates.map((m) => m.acct),
 	);
+	for (const e of guestEntries) ids.set(acctOf(e), e.id);
 	const detailed = await fetchDetailed(deps, viewer, [...ids.values()]);
 	const intent = await intentPromise;
 	if (intent?.refused) return { cards: [], count: all.length, refused: true };
 	const relations: Record<string, Relation> = {};
-	for (const m of candidates) {
+	for (const m of [...candidates, ...guests]) {
 		const id = ids.get(m.acct);
 		const d = id ? detailed.get(id) : undefined;
 		if (d) relations[m.acct] = relationOf(d);
 	}
-	const resolved = candidates.filter((m) => relations[m.acct]);
+	const resolved = [...candidates, ...guests].filter((m) => relations[m.acct]);
 	const following = await followingOf(deps.kv, [me, ...resolved]);
+	const network: Record<string, Network> = {};
+	for (const e of Object.values(pool?.entries ?? {})) {
+		network[acctOf(e)] = {
+			fof: e.fof,
+			fofCount: e.fofCount,
+			reacted: e.reacted ?? 0,
+			explore: e.explore === true,
+		};
+	}
 	const details: Record<string, Detail> = {};
 	for (const m of resolved) {
 		const d = detailed.get(ids.get(m.acct) as string) as Detailed;
@@ -329,12 +400,17 @@ export async function buildDeck(
 		details,
 		now,
 		filters: options.filters,
+		network,
+		guests: guestAccts,
 	};
 	let ranked = rankCandidates(me, resolved, relations, following, rankOptions);
 	let refused = false;
-	if (intent && ranked.length > 0) {
+	if (intent && ranked.some((r) => !guestAccts.has(r.member.acct))) {
 		// 希望で採点した上位 48 人だけ Clef に渡し、噛み合いを信号に足して並べ直す。同じ言葉と候補なら 7 日は使い回す
-		const top = ranked.slice(0, AFFINITY_CANDIDATES);
+		// （池の人は推定が無く Clef に読ませる材料も無いので、参加者だけ）
+		const top = ranked
+			.filter((r) => !guestAccts.has(r.member.acct))
+			.slice(0, AFFINITY_CANDIDATES);
 		const people: PersonState[] = top.map(({ member: m }) => {
 			const d = detailed.get(ids.get(m.acct) as string) as Detailed;
 			return {
@@ -388,7 +464,13 @@ export async function buildDeck(
 				options.rand,
 			);
 	const cards: Card[] = picked.map(({ member: m, badges }) =>
-		toCard(m, detailed.get(ids.get(m.acct) as string) as Detailed, badges, now),
+		toCard(
+			m,
+			detailed.get(ids.get(m.acct) as string) as Detailed,
+			badges,
+			now,
+			!guestAccts.has(m.acct),
+		),
 	);
 	return { cards, count: all.length, refused };
 }
@@ -447,7 +529,7 @@ export type FollowResult =
 	| { ok: true; pending: boolean }
 	| {
 			ok: false;
-			reason: "cooldown" | "rate" | "blocked" | "unknown" | "failed";
+			reason: "cooldown" | "rate" | "blocked" | "failed";
 	  };
 
 export async function followAcct(
@@ -462,8 +544,7 @@ export async function followAcct(
 	const rateKey = `followrate:v1:${me.acct}:${hourOf(now)}`;
 	const used = Number(await deps.kv.get(rateKey)) || 0;
 	if (used >= FOLLOWS_PER_HOUR) return { ok: false, reason: "rate" };
-	const target = await findMember(deps.kv, acct);
-	if (!target) return { ok: false, reason: "unknown" };
+	// 相手は参加者でなくてもよい（池の人）。閲覧者のサーバーで解決できる人なら誰でも
 	const ids = await resolveIds(deps, viewer, [acct]);
 	const id = ids.get(acct);
 	if (!id) return { ok: false, reason: "failed" };
@@ -528,11 +609,21 @@ export async function relationsFor(
 	return out;
 }
 
-// マッチ = 参加者 ∩ 自分のフォロー一覧（1 日キャッシュ）∩ 自分のフォロワー一覧（本人のトークンで常に見える）
+export interface MatchEntry {
+	acct: string;
+	host: string;
+	username: string;
+	name: string;
+	chips: Genre[];
+}
+
+// マッチ = （参加者 ∪ いいねした人）∩ 自分のフォロー一覧（1 日キャッシュ）∩ 自分のフォロワー一覧（本人のトークンで常に見える）。
+// いいねした人はブラウザが持つ acct を送る（池の人はサーバーに記録が無い）
 export async function matchesFor(
 	deps: PeopleDeps,
 	viewer: Viewer,
-): Promise<Member[]> {
+	liked: string[],
+): Promise<MatchEntry[]> {
 	const me = viewer.member;
 	const following = JSON.parse(
 		(await deps.kv.get(followingKey(me))) ?? "[]",
@@ -557,7 +648,37 @@ export async function matchesFor(
 	const members = (await listMembers(deps.kv)).filter(
 		(m) => m.acct !== me.acct,
 	);
-	return matchesOf(members, following, followers);
+	const matched = matchesOf(members, following, followers);
+	const memberAccts = new Set(members.map((m) => m.acct));
+	const guestAccts = [...new Set(liked)].filter(
+		(a) => !memberAccts.has(a) && a !== me.acct,
+	);
+	const guests = matchesOf(
+		guestAccts.map((acct) => guestMember(entryOf(acct, ""))),
+		following,
+		followers,
+	);
+	const ids = await resolveIds(
+		deps,
+		viewer,
+		guests.map((g) => g.acct),
+	);
+	const detailed = await fetchDetailed(deps, viewer, [...ids.values()]);
+	const entryFor = (m: Member, name: string): MatchEntry => ({
+		acct: m.acct,
+		host: m.host,
+		username: m.username,
+		name,
+		chips: m.chips,
+	});
+	return [
+		...matched.map((m) => entryFor(m, m.name)),
+		...guests.map((g) => {
+			const id = ids.get(g.acct);
+			const d = id ? detailed.get(id) : undefined;
+			return entryFor(g, d?.name || g.username);
+		}),
+	];
 }
 
 export type ReportKind = "seeking" | "ads" | "impersonation" | "others-info";

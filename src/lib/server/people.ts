@@ -38,5 +38,6 @@ export async function peopleDeps(
 		budget,
 		servers,
 		tokenKey: await keyFromSecret(env.TOKEN_KEY),
+		defer: ctx ? (w) => ctx.waitUntil(w) : undefined,
 	};
 }

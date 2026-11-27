@@ -149,6 +149,9 @@ describe("rankCandidates", () => {
 			followsYou: true,
 			common: 0,
 			sameHost: true,
+			fof: 0,
+			reacted: false,
+			recommended: false,
 		});
 		expect(ranked[1].badges.common).toBe(2);
 		expect(ranked[0].score).toBeGreaterThan(ranked[1].score);
@@ -504,5 +507,56 @@ describe("matchesOf", () => {
 				(m) => m.acct,
 			),
 		).toEqual(["b@x"]);
+	});
+});
+
+describe("rankCandidates: 本人のサーバーが知る人（非参加者）と周りの信号", () => {
+	const me = member({ acct: "me@x", userId: "me", host: "x" });
+	const a = member({ acct: "a@y", userId: "a", host: "y", joinedAt: 0 });
+	const b = member({ acct: "b@y", userId: "b", host: "y", joinedAt: 0 });
+	const c = member({ acct: "c@y", userId: "c", host: "y", joinedAt: 0 });
+	it("あなたのフォロー先がフォローしている人・あなたに反応した人が加点になり、帯に出る", () => {
+		const ranked = rankCandidates(
+			me,
+			[a, b, c],
+			{},
+			{},
+			{
+				network: {
+					"a@y": { fof: 0.6, fofCount: 3, reacted: 0, explore: false },
+					"b@y": { fof: 0, fofCount: 0, reacted: 2, explore: true },
+				},
+				now: 0,
+			},
+		);
+		expect(ranked.map((r) => r.member.acct)).toEqual(["a@y", "b@y", "c@y"]);
+		expect(ranked[0].signals.fof).toBe(1);
+		expect(ranked[0].badges.fof).toBe(3);
+		expect(ranked[1].signals.reacted).toBe(1);
+		expect(ranked[1].badges.reacted).toBe(true);
+		expect(ranked[1].badges.recommended).toBe(true);
+		expect(ranked[2].badges).toMatchObject({
+			fof: 0,
+			reacted: false,
+			recommended: false,
+		});
+	});
+	it("参加者は非参加者より少し前に出る（代表ノートと話題が読めるぶん）。周りの信号はそれを超える", () => {
+		const ranked = rankCandidates(
+			me,
+			[a, b, c],
+			{},
+			{},
+			{
+				guests: new Set(["b@y", "c@y"]),
+				network: {
+					"c@y": { fof: 0.6, fofCount: 3, reacted: 0, explore: false },
+				},
+				now: 0,
+			},
+		);
+		expect(ranked.map((r) => r.member.acct)).toEqual(["c@y", "a@y", "b@y"]);
+		expect(ranked[1].signals.participant).toBe(1);
+		expect(ranked[2].signals.participant).toBe(0);
 	});
 });

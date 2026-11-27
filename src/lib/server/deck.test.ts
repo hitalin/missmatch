@@ -3,6 +3,7 @@ import type { Member } from "$lib/people";
 import { keyFromSecret } from "./crypto";
 import {
 	buildDeck,
+	type Card,
 	cardFor,
 	followAcct,
 	matchesFor,
@@ -100,6 +101,7 @@ function api(
 						id,
 						username: acct.split("@")[0],
 						host: acct.split("@")[1],
+						name: `Name of ${acct.split("@")[0]}`,
 						description: `bio of ${acct.split("@")[0]}`,
 						fields: [],
 						pinnedNotes: [{ text: "pinned" }],
@@ -133,6 +135,13 @@ function api(
 				endpoint === "following/requests/cancel"
 			)
 				return {};
+			if (
+				endpoint === "users" ||
+				endpoint === "pinned-users" ||
+				endpoint === "i/notifications" ||
+				endpoint === "users/following"
+			)
+				return [];
 			if (endpoint === "notes/show")
 				return {
 					id: body.noteId,
@@ -184,6 +193,9 @@ describe("buildDeck", () => {
 			followsYou: true,
 			common: 1,
 			sameHost: false,
+			fof: 0,
+			reacted: false,
+			recommended: false,
 		});
 		expect(deck.cards[0].description).toBe("bio of fan");
 		expect(deck.count).toBe(4);
@@ -241,6 +253,19 @@ describe("buildDeck", () => {
 			member("cook", "y", { estimate: est({ food: 0.9 }) }),
 			member("nov", "y", { estimate: est({ writing: 0.9 }) }),
 		]);
+		// 池の人は言葉で絞れないので、言葉があるときは出さない
+		await d.kv.put(
+			"pool:v1:x:id-me",
+			JSON.stringify({
+				version: 1,
+				builtAt: now,
+				friends: [],
+				cursor: 0,
+				entries: {
+					"g@z": { id: "x:g@z", username: "g", host: "z", fof: 1, fofCount: 3 },
+				},
+			}),
+		);
 		const deck = await buildDeck(d, viewer, new Set(), [
 			"深夜に小説の話をしたい",
 		]);
@@ -330,6 +355,68 @@ describe("buildDeck", () => {
 		});
 		expect(filtered.cards.map((c) => c.acct)).toEqual(["a@y"]);
 	});
+	it("本人のサーバーが知る人（池）が参加者に混ざる。参加者は少し前に、周りの信号はそれより強く効く", async () => {
+		const d = await deps({ api: api({ followed: ["fan@y"] }) });
+		await seed(d, [me, member("a", "y")]);
+		const entry = (acct: string, over: Record<string, unknown> = {}) => {
+			const [username, host] = acct.split("@");
+			return { id: `x:${acct}`, username, host, fof: 0, fofCount: 0, ...over };
+		};
+		await d.kv.put(
+			"pool:v1:x:id-me",
+			JSON.stringify({
+				version: 1,
+				builtAt: now,
+				friends: [],
+				cursor: 0,
+				entries: {
+					"fan@y": entry("fan@y", { followsYou: true }),
+					"fof@z": entry("fof@z", { fof: 1, fofCount: 3 }),
+					"rec@z": entry("rec@z", { explore: true }),
+					"a@y": entry("a@y", { explore: true }), // 参加者と重なる人は参加者として出す
+					"me@x": entry("me@x"),
+					"bot@z": entry("bot@z", { isBot: true, explore: true }),
+				},
+			}),
+		);
+		const deck = await buildDeck(d, viewer, new Set(["rec@z"]));
+		// あなたをフォロー（1.5）と友達 3 人がフォロー（1.5）は同じ重さで先頭、参加者（0.6）、bot
+		expect(
+			deck.cards
+				.slice(0, 2)
+				.map((c) => c.acct)
+				.sort(),
+		).toEqual(["fan@y", "fof@z"]);
+		expect(deck.cards.slice(2).map((c) => c.acct)).toEqual(["a@y", "bot@z"]);
+		const fof = deck.cards.find((c) => c.acct === "fof@z") as Card;
+		expect(fof.participant).toBe(false);
+		expect(fof.name).toBe("Name of fof");
+		expect(fof.badges).toMatchObject({ fof: 3, recommended: false });
+		expect(fof.profileOnly).toBe(true);
+		expect(fof.noteIds).toEqual([]);
+		expect(deck.cards.find((c) => c.acct === "fan@y")?.badges.followsYou).toBe(
+			true,
+		);
+		expect(deck.cards[2]).toMatchObject({
+			participant: true,
+			badges: { recommended: true },
+		});
+		expect(deck.count).toBe(2);
+		const noBots = await buildDeck(d, viewer, new Set(["rec@z"]), [], {
+			filters: {
+				hosts: "any",
+				activeDays: null,
+				locked: true,
+				bots: false,
+				priority: "recommended",
+			},
+		});
+		expect(noBots.cards.map((c) => c.acct).sort()).toEqual([
+			"a@y",
+			"fan@y",
+			"fof@z",
+		]);
+	});
 	it("いいね・よくないね済みと、ブロック関係は出さない", async () => {
 		const d = await deps({ api: api({ blocked: ["b@z"] }) });
 		await seed(d, [me, member("a", "y"), member("b", "z"), member("c", "z")]);
@@ -376,6 +463,14 @@ describe("followAcct / unfollowAcct", () => {
 			),
 		).toBe(true);
 	});
+	it("非参加者（池から来た人）もフォローできる", async () => {
+		const d = await deps();
+		await seed(d, [me]);
+		expect(await followAcct(d, viewer, "guest@y")).toEqual({
+			ok: true,
+			pending: false,
+		});
+	});
 	it("相手にブロックされていれば blocked", async () => {
 		const d = await deps({ api: api({ blocked: ["b@z"] }) });
 		await seed(d, [me, member("b", "z")]);
@@ -407,8 +502,24 @@ describe("matchesFor / relationsFor", () => {
 			member("c", "z"),
 		]);
 		await d.kv.put("following:v1:x:id-me", JSON.stringify(["a@y", "b@z"]));
-		const m = await matchesFor(d, viewer);
+		const m = await matchesFor(d, viewer, []);
 		expect(m.map((x) => x.acct)).toEqual(["a@y"]);
+	});
+	it("マッチには、いいねした非参加者（ブラウザから送る acct）も入る。名前は閲覧者のサーバーから", async () => {
+		const d = await deps({ api: api({ followers: ["a@y", "g@z"] }) });
+		await seed(d, [member("me", "x"), member("a", "y")]);
+		await d.kv.put(
+			"following:v1:x:id-me",
+			JSON.stringify(["a@y", "g@z", "h@z"]),
+		);
+		const m = await matchesFor(d, viewer, ["g@z", "h@z", "a@y"]);
+		expect(m.map((x) => x.acct)).toEqual(["a@y", "g@z"]);
+		expect(m[1]).toMatchObject({
+			host: "z",
+			username: "g",
+			name: "Name of g",
+			chips: [],
+		});
 	});
 	it("いいね一覧の詳細: 1 人分のカードと関係を閲覧者のサーバーから取る。非参加者と非表示は null", async () => {
 		const d = await deps({ api: api({ followed: ["a@y"] }) });
@@ -421,7 +532,15 @@ describe("matchesFor / relationsFor", () => {
 		expect(r?.card.description).toBe("bio of a");
 		expect(r?.card.badges.followsYou).toBe(true);
 		expect(r?.relation.isFollowed).toBe(true);
-		expect(await cardFor(d, viewer, "nobody@y")).toBeNull();
+		expect(r?.card.participant).toBe(true);
+		// 非参加者でも閲覧者のサーバーで解決できればカードになる（プロフィールだけ）。非表示の参加者は出さない
+		const g = await cardFor(d, viewer, "nobody@y");
+		expect(g?.card).toMatchObject({
+			participant: false,
+			name: "Name of nobody",
+			profileOnly: true,
+			noteIds: [],
+		});
 		expect(await cardFor(d, viewer, "h@z")).toBeNull();
 	});
 	it("いいね一覧の状態", async () => {

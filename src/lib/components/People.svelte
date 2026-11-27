@@ -19,8 +19,8 @@ import PeopleSettings from './PeopleSettings.svelte';
 	import PromptBox from './PromptBox.svelte';
 	import type { Tab } from './Shell.svelte';
 
-	// 人モード（docs/PEOPLE.md v6.6）。サーバー探しと同じデッキ UI で、参加した人同士のカードをスワイプする。
-	// ログイン = 参加。言葉で絞れる。右 = いいね（ブラウザだけ）、「フォローする」が Misskey でのフォロー、相互フォローでマッチ
+	// 人モード（docs/PEOPLE.md v6.7）。サーバー探しと同じデッキ UI で、参加者と「本人のサーバーが知る人」のカードをスワイプする。
+	// ログイン = 参加。言葉で絞れる（参加者だけ）。右 = いいね（ブラウザだけ）、「フォローする」が Misskey でのフォロー、相互フォローでマッチ
 	let {
 		tab,
 		user,
@@ -143,7 +143,11 @@ import PeopleSettings from './PeopleSettings.svelte';
 	}
 	async function loadMatches() {
 		try {
-			const res = await fetch('/api/people/matches');
+			const res = await fetch('/api/people/matches', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ liked: peopleStore.liked.map((p) => p.acct) })
+			});
 			if (!res.ok) return;
 			matches = ((await res.json()) as { matches: typeof matches }).matches;
 			const seen = new Set(peopleStore.seenMatches);
@@ -284,7 +288,6 @@ import PeopleSettings from './PeopleSettings.svelte';
 			cooldown: '同じ人へのフォローは 1 日 1 回までです',
 			rate: '1 時間にフォローできる数を超えました',
 			blocked: 'この人にはフォローできません',
-			unknown: 'この人はもう参加していません',
 			failed: 'フォローできませんでした'
 		};
 		return { ok: false, message: msg[r.reason ?? ''] ?? 'フォローできませんでした' };
@@ -344,8 +347,8 @@ import PeopleSettings from './PeopleSettings.svelte';
 				onundo={(c, action) => (action === 'like' ? peopleStore.unlike(c.acct) : peopleStore.restore(c.acct))}
 				onexhausted={loadDeck}
 				onsettings={loadDeck}
-				emptyTitle={status.count <= 1 ? 'まだあなただけです' : 'この言葉に合う人はいまはいません'}
-				emptyHint={status.count <= 1 ? '参加する人が増えると、ここにカードが出ます。' : 'いいねした人は いいね タブから Misskey でフォローできます。'}
+				emptyTitle={allTurns.length > 0 ? 'この言葉に合う人はいまはいません' : 'いまは出せる人がいません'}
+				emptyHint={allTurns.length > 0 ? '言葉で絞れるのは参加者だけです。言葉を消すと、あなたのサーバーが知っている人も出ます。' : 'Misskey でフォローや反応が増えると、その周りの人が出ます。'}
 				doneTitle="今日のカードは見終わりました"
 				doneHint="いいねした人は いいね タブから Misskey でフォローできます。"
 				settingsLabel="もう一度集める"

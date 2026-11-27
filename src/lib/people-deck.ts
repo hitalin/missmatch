@@ -1,5 +1,6 @@
 import type { Member } from "./people";
 import { intentMatch, type PeopleIntent } from "./people-intent";
+import { fofSignal } from "./people-pool";
 import { GENRES } from "./types";
 
 // デッキの並び順とマッチの判定（docs/PEOPLE.md §4）。すべて純粋関数でブラウザでもサーバーでも使う。
@@ -31,6 +32,17 @@ export interface Badges {
 	followsYou: boolean;
 	common: number; // 共通のフォロー先の数（両者のフォロー一覧が公開のときだけ）
 	sameHost: boolean;
+	fof: number; // あなたのフォロー先のうち、この人をフォローしている人の数
+	reacted: boolean; // あなたのノートに反応・リノート・返信した
+	recommended: boolean; // サーバーの Explore に載っている
+}
+
+// 本人のサーバーが知る人の信号（candidates の池。参加者にも付く）
+export interface Network {
+	fof: number; // 重み付きの和（people-pool.ts の fofWeight）
+	fofCount: number;
+	reacted: number;
+	explore: boolean;
 }
 
 // 並びに使う信号（0..1。taste だけ -1..1）
@@ -41,10 +53,13 @@ export interface Signals {
 	taste: number; // いいねした人たちに近いほど正、よくないねに近いほど負
 	followsYou: number;
 	common: number; // 共通のフォロー先（3 人で頭打ち）
+	fof: number; // あなたのフォロー先がフォローしている（普通の友達 3 人で頭打ち）
+	reacted: number; // あなたに反応した
 	activity: number; // 最近投稿したか（users/show の updatedAt）
 	reciprocity: number; // フォロー返しの見込み（フォロー数 / (フォロワー数 + フォロー数)）
 	fresh: number; // 参加したばかり（コールドスタートの露出）
 	sameHost: number;
+	participant: number; // 参加者（代表ノートと話題が読め、言葉で絞れる）
 }
 export interface Ranked {
 	member: Member;
@@ -62,10 +77,13 @@ const WEIGHTS = {
 	taste: 1.0,
 	followsYou: 1.5,
 	common: 1.5,
+	fof: 1.5, // 共通のフォロー先と同じ重さ。閲覧者本人の輪から計算するので初期ユーザーに偏らない
+	reacted: 1.2,
 	activity: 0.8,
 	reciprocity: 0.5,
 	fresh: 0.4,
 	sameHost: 0.3,
+	participant: 0.6,
 };
 export function scoreOf(
 	s: Signals,
@@ -83,10 +101,13 @@ export function scoreOf(
 		WEIGHTS.taste * s.taste +
 		WEIGHTS.followsYou * s.followsYou +
 		WEIGHTS.common * s.common +
+		WEIGHTS.fof * s.fof +
+		WEIGHTS.reacted * s.reacted +
 		activity * s.activity +
 		WEIGHTS.reciprocity * s.reciprocity +
 		fresh * s.fresh +
-		WEIGHTS.sameHost * s.sameHost
+		WEIGHTS.sameHost * s.sameHost +
+		WEIGHTS.participant * s.participant
 	);
 }
 
@@ -259,6 +280,8 @@ export function rankCandidates(
 		passed?: Member[];
 		details?: Record<string, Detail>; // acct → users/show の数（活動・フォロー返し）
 		filters?: DeckFilters; // 探す側の条件
+		network?: Record<string, Network>; // acct → 本人のサーバーが知る人の信号
+		guests?: Set<string>; // 非参加者の acct（池から来た人）
 		now?: number;
 	} = {},
 ): Ranked[] {
@@ -288,6 +311,7 @@ export function rankCandidates(
 			m.followingPublic && mine.length > 0
 				? commonFollowing(mine, following[m.acct] ?? [])
 				: 0;
+		const net = options.network?.[m.acct];
 		const signals: Signals = {
 			fit: options.fit?.[m.acct] ?? null,
 			intent: options.intent ? intentMatch(options.intent, m.estimate) : null,
@@ -295,10 +319,13 @@ export function rankCandidates(
 			taste: tasteOf(liked, passed, m),
 			followsYou: r.isFollowed ? 1 : 0,
 			common: Math.min(common, 3) / 3,
+			fof: fofSignal(net?.fof ?? 0),
+			reacted: net?.reacted ? 1 : 0,
 			activity: activityOf(d?.updatedAt, now),
 			reciprocity: reciprocityOf(d?.followersCount, d?.followingCount),
 			fresh: freshOf(m.joinedAt, now),
 			sameHost: m.host === me.host ? 1 : 0,
+			participant: options.guests?.has(m.acct) ? 0 : 1,
 		};
 		ranked.push({
 			member: m,
@@ -306,6 +333,9 @@ export function rankCandidates(
 				followsYou: r.isFollowed,
 				common,
 				sameHost: m.host === me.host,
+				fof: net?.fofCount ?? 0,
+				reacted: (net?.reacted ?? 0) > 0,
+				recommended: net?.explore ?? false,
 			},
 			signals,
 			score: scoreOf(signals, withWords, filters.priority),

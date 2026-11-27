@@ -59,6 +59,7 @@ export interface PeopleDeps {
 	budget?: Budget;
 	servers: ServerInfo[]; // joinmisskey の一覧（サーバーごとの上限に使う）
 	tokenKey: CryptoKey;
+	defer?: (work: Promise<unknown>) => void; // 応答の後ろで続ける仕事（Workers の waitUntil。無ければその場で待つ）
 	now?: () => number;
 }
 
