@@ -108,7 +108,7 @@
 				<li><button class="chip ghost" onclick={() => go(ex)}>{ex}</button></li>
 			{/each}
 		</ul>
-		<p class="browse"><button class="link" onclick={onbrowse}>言葉なしで見る</button><span class="muted">（あなたのサーバーが知っている人も出ます。言葉で絞れるのは参加者だけ）</span></p>
+		<p class="browse"><button class="link" onclick={onbrowse}>言葉なしで見る</button><span class="muted">（参加者と、あなたのサーバーが知っている人を並び順だけで）</span></p>
 		{#if error}<p class="err">{error}</p>{/if}
 		{#if aiNote}<p class="note">判定に使う AI はノートを学習しません（AI 学習の防止をオンにしている方へ）</p>{/if}
 	</div>

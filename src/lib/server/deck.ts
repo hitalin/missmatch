@@ -332,28 +332,24 @@ export async function buildDeck(
 		(m) => m.acct !== me.acct && !exclude.has(m.acct),
 	);
 	// 参加者の外側: 本人のサーバーが知る人の池（§4b）。参加者（非表示も）と重なる人は池からは出さない。
-	// 言葉があるときは出さない（推定が無く言葉で絞れないので、絞った結果に混ぜると嘘になる）。信号（友達がフォロー・反応）は参加者にも使う
+	// 言葉があるときも母集団に入れ、bio と固定ノートを Clef に読ませて噛み合いで絞る（読めなかった人は出さない）。
+	// 信号（友達がフォロー・反応）は参加者にも使う
 	const pool = await ensurePool(deps, viewer).catch((e) => {
 		console.error("[people] pool", (e as Error).message);
 		return null;
 	});
 	const memberAccts = new Set(everyone.map((m) => m.acct));
-	const guestEntries =
-		turns.length > 0
-			? []
-			: preRankPool(
-					Object.values(pool?.entries ?? {}).filter((e) => {
-						const acct = acctOf(e);
-						return (
-							acct !== me.acct && !memberAccts.has(acct) && !exclude.has(acct)
-						);
-					}),
-					me.host,
-					(deps.now ?? Date.now)(),
-					GUEST_TOP,
-					GUEST_EXPLORE,
-					options.rand,
-				);
+	const guestEntries = preRankPool(
+		Object.values(pool?.entries ?? {}).filter((e) => {
+			const acct = acctOf(e);
+			return acct !== me.acct && !memberAccts.has(acct) && !exclude.has(acct);
+		}),
+		me.host,
+		(deps.now ?? Date.now)(),
+		GUEST_TOP,
+		GUEST_EXPLORE,
+		options.rand,
+	);
 	const guests = guestEntries.map(guestMember);
 	const guestAccts = new Set(guests.map((g) => g.acct));
 	const ids = await resolveIds(
@@ -405,12 +401,21 @@ export async function buildDeck(
 	};
 	let ranked = rankCandidates(me, resolved, relations, following, rankOptions);
 	let refused = false;
-	if (intent && ranked.some((r) => !guestAccts.has(r.member.acct))) {
-		// 希望で採点した上位 48 人だけ Clef に渡し、噛み合いを信号に足して並べ直す。同じ言葉と候補なら 7 日は使い回す
-		// （池の人は推定が無く Clef に読ませる材料も無いので、参加者だけ）
-		const top = ranked
-			.filter((r) => !guestAccts.has(r.member.acct))
-			.slice(0, AFFINITY_CANDIDATES);
+	if (intent && ranked.length > 0) {
+		// 希望で採点した上位 48 人だけ Clef に渡し、噛み合いを信号に足して並べ直す。同じ言葉と候補なら 7 日は使い回す。
+		// 池の人は推定が無いので bio か固定ノートが無ければ読ませる材料が無く、候補から外す（参加者は推定で採点済み）
+		const readable = (acct: string) => {
+			if (!guestAccts.has(acct)) return true;
+			const d = detailed.get(ids.get(acct) as string) as Detailed;
+			return (
+				cleanNoteText(d.description ?? "").length > 0 ||
+				(d.pinnedNotes ?? []).some(
+					(n) => cleanNoteText(n.text ?? "").length > 0,
+				)
+			);
+		};
+		ranked = ranked.filter((r) => readable(r.member.acct));
+		const top = ranked.slice(0, AFFINITY_CANDIDATES);
 		const people: PersonState[] = top.map(({ member: m }) => {
 			const d = detailed.get(ids.get(m.acct) as string) as Detailed;
 			return {
@@ -448,10 +453,15 @@ export async function buildDeck(
 		}
 		refused = result.refused;
 		if (!refused) {
+			// 池の人は Clef が読んだ分だけ出す（読んでいない人を「絞った結果」に混ぜない）
+			const fit = result.affinity;
 			ranked = rankCandidates(me, resolved, relations, following, {
 				...rankOptions,
-				fit: result.affinity,
-			});
+				fit,
+			}).filter(
+				(r) =>
+					!guestAccts.has(r.member.acct) || fit[r.member.acct] !== undefined,
+			);
 		}
 	}
 	const picked = refused

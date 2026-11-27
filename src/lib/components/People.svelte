@@ -20,7 +20,7 @@ import PeopleSettings from './PeopleSettings.svelte';
 	import type { Tab } from './Shell.svelte';
 
 	// 人モード（docs/PEOPLE.md v6.7）。サーバー探しと同じデッキ UI で、参加者と「本人のサーバーが知る人」のカードをスワイプする。
-	// ログイン = 参加。言葉で絞れる（参加者だけ）。右 = いいね（ブラウザだけ）、「フォローする」が Misskey でのフォロー、相互フォローでマッチ
+	// ログイン = 参加。言葉で絞れる（参加者はノートの推定、池の人は bio と固定ノート）。右 = いいね（ブラウザだけ）、「フォローする」が Misskey でのフォロー、相互フォローでマッチ
 	let {
 		tab,
 		user,
@@ -183,7 +183,7 @@ import PeopleSettings from './PeopleSettings.svelte';
 		browseAll = false;
 		onsearch(text);
 	}
-	// 言葉なしで見る: 参加者と、本人のサーバーが知る人（池）を並び順だけで。言葉で絞れるのは参加者だけなので、ここが池の入口
+	// 言葉なしで見る: 参加者と、本人のサーバーが知る人（池）を並び順だけで（言葉があれば両方を言葉で絞る）
 	const BROWSE_KEY = 'missmatch:people:browse';
 	async function browse() {
 		if (!user) {
@@ -371,8 +371,8 @@ import PeopleSettings from './PeopleSettings.svelte';
 				onundo={(c, action) => (action === 'like' ? peopleStore.unlike(c.acct) : peopleStore.restore(c.acct))}
 				onexhausted={loadDeck}
 				onsettings={loadDeck}
-				emptyTitle={allTurns.length > 0 ? 'この言葉に合う参加者はいまはいません' : 'いまは出せる人がいません'}
-				emptyHint={allTurns.length > 0 ? '言葉で絞れるのは参加者だけです。' : 'Misskey でフォローや反応が増えると、その周りの人が出ます。'}
+				emptyTitle={allTurns.length > 0 ? 'この言葉に合う人はいまはいません' : 'いまは出せる人がいません'}
+				emptyHint={allTurns.length > 0 ? '言葉を変えるか消すと出ます。あなたのサーバーが知っている人は bio と固定ノートで、参加者はノートから推定した話題で絞っています。' : 'Misskey でフォローや反応が増えると、その周りの人が出ます。'}
 				doneTitle="今日のカードは見終わりました"
 				doneHint="いいねした人は いいね タブから Misskey でフォローできます。"
 				settingsLabel="もう一度集める"
@@ -383,7 +383,7 @@ import PeopleSettings from './PeopleSettings.svelte';
 					<PersonDetails card={c} {full} canFollow={status?.canFollow ?? false} onfollow={follow} onreport={reportCard} onlike={full ? like : undefined} />
 				{/snippet}
 				{#snippet composer()}
-					<PromptBox bind:value={draft} label={allTurns.length > 0 ? '言葉を足して絞る' : '言葉で探す（参加者だけ）'} placeholder={allTurns.length > 0 ? '言葉を足して絞る（例: 深夜によく起きている人）' : '言葉で探す（例: 深夜に小説の話をしたい）'} onsubmit={allTurns.length > 0 ? refine : search} onsettle={(t) => prefetchIntent([...allTurns, t])}>
+					<PromptBox bind:value={draft} label={allTurns.length > 0 ? '言葉を足して絞る' : '言葉で探す'} placeholder={allTurns.length > 0 ? '言葉を足して絞る（例: 深夜によく起きている人）' : '言葉で探す（例: 深夜に小説の話をしたい）'} onsubmit={allTurns.length > 0 ? refine : search} onsettle={(t) => prefetchIntent([...allTurns, t])}>
 						{#snippet left()}<span>参加 {status?.count ?? 0} 人 · いいね {peopleStore.liked.length}</span>{/snippet}
 					</PromptBox>
 				{/snippet}

@@ -230,7 +230,7 @@ describe("buildDeck", () => {
 				return {
 					answers: Object.fromEntries(
 						keys
-							.filter((k) => k.startsWith("fit."))
+							.filter((k) => k.startsWith("fit.") && k !== "fit.silent@z")
 							.map((k) => [
 								k,
 								{ type: "noul", noul: k === "fit.nov@y" ? 0.9 : 0.2 },
@@ -253,7 +253,7 @@ describe("buildDeck", () => {
 			member("cook", "y", { estimate: est({ food: 0.9 }) }),
 			member("nov", "y", { estimate: est({ writing: 0.9 }) }),
 		]);
-		// 池の人は言葉で絞れないので、言葉があるときは出さない
+		// 池の人も母集団。bio と固定ノートを Clef に読ませ、読めた人だけ噛み合いで並ぶ（読まれなかった silent は出さない）
 		await d.kv.put(
 			"pool:v1:x:id-me",
 			JSON.stringify({
@@ -263,7 +263,14 @@ describe("buildDeck", () => {
 				cursor: 0,
 				reactionsDone: true,
 				entries: {
-					"g@z": { id: "x:g@z", username: "g", host: "z", fof: 1, fofCount: 3 },
+					"g@z": { id: "x:g@z", username: "g", host: "z", fof: 0, fofCount: 0 },
+					"silent@z": {
+						id: "x:silent@z",
+						username: "silent",
+						host: "z",
+						fof: 0,
+						fofCount: 0,
+					},
 				},
 			}),
 		);
@@ -271,7 +278,16 @@ describe("buildDeck", () => {
 			"深夜に小説の話をしたい",
 		]);
 		expect(deck.refused).toBe(false);
-		expect(deck.cards.map((c) => c.acct)).toEqual(["nov@y", "cook@y"]);
+		expect(deck.cards.map((c) => c.acct)).toEqual(["nov@y", "cook@y", "g@z"]);
+		expect(
+			(
+				runner.mock.calls[1][0] as unknown as {
+					state: { people: { acct: string }[] };
+				}
+			).state.people
+				.map((p) => p.acct)
+				.sort(),
+		).toEqual(["cook@y", "g@z", "nov@y", "silent@z"]);
 		expect(runner).toHaveBeenCalledTimes(2); // 希望 1 回 + 噛み合い 1 バッチ
 		// 同じ言葉なら希望の読み取りは使い回す
 		await buildDeck(d, viewer, new Set(), ["深夜に小説の話をしたい"]);
