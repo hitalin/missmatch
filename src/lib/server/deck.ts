@@ -25,6 +25,7 @@ import {
 	parsePeopleAffinity,
 	parsePeopleIntent,
 } from "$lib/people-intent";
+import { topicHints } from "$lib/people-lexicon";
 import {
 	acctOf,
 	guestMember,
@@ -172,6 +173,7 @@ interface Detailed {
 	description: string | null;
 	fields: { name: string; value: string }[];
 	pinnedNotes: { text?: string | null }[];
+	roles?: { name: string }[]; // 公開ロール
 	isLocked: boolean;
 	followersCount?: number;
 	followingCount?: number;
@@ -252,7 +254,8 @@ async function followingOf(
 	return out;
 }
 
-const AFFINITY_CANDIDATES = 48; // 言葉で絞るとき Clef に渡す上限（3 バッチ。参加者数に依存しない）
+const AFFINITY_CANDIDATES = 64; // 言葉で絞るとき Clef に渡す上限（4 バッチ。参加者数に依存しない。1 人ずつ 7 日使い回すので初回だけの費用）
+const GUEST_FIT_MIN = 0.4; // 池の人は噛み合いがこれ未満なら出さない（参加者は推定で採点済みなので並びで下がるだけ）
 const GUEST_TOP = 150; // 池から関係を取りに行く人数（保存した信号の上位。users/show 2 往復）
 const GUEST_EXPLORE = 30; // 加えて無作為に（露出を回す）
 const FIT_TABLE_MAX = 500; // 言葉ごとに覚えておく噛み合いの人数
@@ -399,7 +402,27 @@ export async function buildDeck(
 		filters: options.filters,
 		network,
 		guests: guestAccts,
+		hints: {} as Record<string, Partial<Record<Genre, number>>>,
 	};
+	const textOf = (acct: string) => {
+		const d = detailed.get(ids.get(acct) as string) as Detailed;
+		return {
+			description: cleanNoteText(d.description ?? ""),
+			pinned: (d.pinnedNotes ?? [])
+				.map((n) => cleanNoteText(n.text ?? ""))
+				.filter((t) => t.length > 0),
+			roles: (d.roles ?? []).map((r) => r.name).filter((n) => n.length > 0),
+		};
+	};
+	if (intent) {
+		// 池の人には推定が無いので、bio・固定ノート・ロール名の語から話題の手がかりを拾い、希望との一致（どの人を Clef に読ませるか）に使う
+		for (const g of guests) {
+			const t = textOf(g.acct);
+			rankOptions.hints[g.acct] = topicHints(
+				[t.description, ...t.pinned, ...t.roles].join("\n"),
+			);
+		}
+	}
 	let ranked = rankCandidates(me, resolved, relations, following, rankOptions);
 	let refused = false;
 	if (intent && ranked.length > 0) {
@@ -407,25 +430,20 @@ export async function buildDeck(
 		// 池の人は推定が無いので bio か固定ノートが無ければ読ませる材料が無く、候補から外す（参加者は推定で採点済み）
 		const readable = (acct: string) => {
 			if (!guestAccts.has(acct)) return true;
-			const d = detailed.get(ids.get(acct) as string) as Detailed;
-			return (
-				cleanNoteText(d.description ?? "").length > 0 ||
-				(d.pinnedNotes ?? []).some(
-					(n) => cleanNoteText(n.text ?? "").length > 0,
-				)
-			);
+			const t = textOf(acct);
+			return t.description.length > 0 || t.pinned.length > 0;
 		};
 		ranked = ranked.filter((r) => readable(r.member.acct));
 		const top = ranked.slice(0, AFFINITY_CANDIDATES);
 		const people: PersonState[] = top.map(({ member: m }) => {
 			const d = detailed.get(ids.get(m.acct) as string) as Detailed;
+			const t = textOf(m.acct);
 			return {
 				acct: m.acct,
-				name: m.name,
-				description: cleanNoteText(d.description ?? ""),
-				pinned: (d.pinnedNotes ?? [])
-					.map((n) => cleanNoteText(n.text ?? ""))
-					.filter((t) => t.length > 0),
+				name: m.name || d.name || m.username,
+				description: t.description,
+				pinned: t.pinned,
+				roles: t.roles,
 				chips: m.chips,
 				topics: m.estimate?.genre ?? {},
 				replyRatio: m.estimate?.replyRatio,
@@ -488,14 +506,15 @@ export async function buildDeck(
 		}
 		refused = result.refused;
 		if (!refused) {
-			// 池の人は Clef が読んだ分だけ出す（読んでいない人を「絞った結果」に混ぜない）
+			// 池の人は Clef が読んで噛み合うと言った分だけ出す（読んでいない人・噛み合わない人を「絞った結果」に混ぜない）
 			const fit = result.affinity;
 			ranked = rankCandidates(me, resolved, relations, following, {
 				...rankOptions,
 				fit,
 			}).filter(
 				(r) =>
-					!guestAccts.has(r.member.acct) || fit[r.member.acct] !== undefined,
+					!guestAccts.has(r.member.acct) ||
+					(fit[r.member.acct] ?? 0) >= GUEST_FIT_MIN,
 			);
 		}
 	}
@@ -507,6 +526,7 @@ export async function buildDeck(
 				rationSize(all.length),
 				4,
 				options.rand,
+				!intent, // 言葉で絞っているときは探索枚を出さない
 			);
 	const cards: Card[] = picked.map(({ member: m, badges }) =>
 		toCard(

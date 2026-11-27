@@ -102,11 +102,14 @@ function api(
 						username: acct.split("@")[0],
 						host: acct.split("@")[1],
 						name: `Name of ${acct.split("@")[0]}`,
-						// silent* は bio も固定ノートも無い人（Clef に読ませる材料が無い）
+						// silent* は bio も固定ノートも無い人（Clef に読ませる材料が無い）。novel* は bio に小説の語
 						description: acct.startsWith("silent")
 							? ""
-							: `bio of ${acct.split("@")[0]}`,
+							: acct.startsWith("novel")
+								? "小説を書いて暮らしています"
+								: `bio of ${acct.split("@")[0]}`,
 						fields: [],
+						roles: acct.startsWith("novel") ? [{ name: "文芸部" }] : [],
 						pinnedNotes: acct.startsWith("silent") ? [] : [{ text: "pinned" }],
 						isLocked: acct.startsWith("locked"),
 						isFollowing: false,
@@ -236,7 +239,11 @@ describe("buildDeck", () => {
 							.filter((k) => k.startsWith("fit."))
 							.map((k) => [
 								k,
-								{ type: "noul", noul: k === "fit.nov@y" ? 0.9 : 0.2 },
+								{
+									type: "noul",
+									noul:
+										k === "fit.nov@y" ? 0.9 : k === "fit.novel@z" ? 0.8 : 0.2,
+								},
 							]),
 					),
 				};
@@ -256,7 +263,8 @@ describe("buildDeck", () => {
 			member("cook", "y", { estimate: est({ food: 0.9 }) }),
 			member("nov", "y", { estimate: est({ writing: 0.9 }) }),
 		]);
-		// 池の人も母集団。bio と固定ノートを Clef に読ませ、読めた人だけ噛み合いで並ぶ（材料の無い silent は読ませず出さない）
+		// 池の人も母集団。bio と固定ノートを Clef に読ませ、噛み合う人だけ出す（材料の無い silent は読ませず、噛み合わない g は出さない）。
+		// 言葉の手がかり（小説）が bio にある novel は、Clef に読ませる候補の中で手がかりの無い g より前
 		await d.kv.put(
 			"pool:v1:x:id-me",
 			JSON.stringify({
@@ -267,6 +275,13 @@ describe("buildDeck", () => {
 				reactionsDone: true,
 				entries: {
 					"g@z": { id: "x:g@z", username: "g", host: "z", fof: 0, fofCount: 0 },
+					"novel@z": {
+						id: "x:novel@z",
+						username: "novel",
+						host: "z",
+						fof: 0,
+						fofCount: 0,
+					},
 					"silent@z": {
 						id: "x:silent@z",
 						username: "silent",
@@ -281,16 +296,26 @@ describe("buildDeck", () => {
 			"深夜に小説の話をしたい",
 		]);
 		expect(deck.refused).toBe(false);
-		expect(deck.cards.map((c) => c.acct)).toEqual(["nov@y", "cook@y", "g@z"]);
-		expect(
-			(
-				runner.mock.calls[1][0] as unknown as {
-					state: { people: { acct: string }[] };
-				}
-			).state.people
-				.map((p) => p.acct)
-				.sort(),
-		).toEqual(["cook@y", "g@z", "nov@y"]);
+		expect(deck.cards.map((c) => c.acct)).toEqual([
+			"nov@y",
+			"novel@z",
+			"cook@y",
+		]);
+		const read = (
+			runner.mock.calls[1][0] as unknown as {
+				state: { people: { acct: string; roles?: string[] }[] };
+			}
+		).state.people;
+		expect(read.map((p) => p.acct).sort()).toEqual([
+			"cook@y",
+			"g@z",
+			"nov@y",
+			"novel@z",
+		]);
+		expect(read.findIndex((p) => p.acct === "novel@z")).toBeLessThan(
+			read.findIndex((p) => p.acct === "g@z"),
+		);
+		expect(read.find((p) => p.acct === "novel@z")?.roles).toEqual(["文芸部"]);
 		expect(runner).toHaveBeenCalledTimes(2); // 希望 1 回 + 噛み合い 1 バッチ
 		// 同じ言葉なら希望の読み取りは使い回す
 		await buildDeck(d, viewer, new Set(), ["深夜に小説の話をしたい"]);
@@ -299,7 +324,7 @@ describe("buildDeck", () => {
 		const after = await buildDeck(d, viewer, new Set(["nov@y"]), [
 			"深夜に小説の話をしたい",
 		]);
-		expect(after.cards.map((c) => c.acct)).toEqual(["cook@y", "g@z"]);
+		expect(after.cards.map((c) => c.acct)).toEqual(["novel@z", "cook@y"]);
 		expect(runner).toHaveBeenCalledTimes(2);
 		// 新しい候補が入ったときは、その人だけ読む
 		await seed(d, [member("fresh", "y", { estimate: est({ writing: 0.5 }) })]);

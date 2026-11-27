@@ -1,7 +1,8 @@
 import type { Member } from "./people";
 import { intentMatch, type PeopleIntent } from "./people-intent";
+import { hintMatch } from "./people-lexicon";
 import { fofSignal } from "./people-pool";
-import { GENRES } from "./types";
+import { GENRES, type Genre } from "./types";
 
 // デッキの並び順とマッチの判定（docs/PEOPLE.md §4）。すべて純粋関数でブラウザでもサーバーでも使う。
 // 並びは商業のマッチングアプリ・SNS のおすすめと同じ「信号の重み付き合算」:
@@ -282,6 +283,7 @@ export function rankCandidates(
 		filters?: DeckFilters; // 探す側の条件
 		network?: Record<string, Network>; // acct → 本人のサーバーが知る人の信号
 		guests?: Set<string>; // 非参加者の acct（池から来た人）
+		hints?: Record<string, Partial<Record<Genre, number>>>; // acct → bio などの語から拾った話題の手がかり（推定の無い人の希望との一致に使う）
 		now?: number;
 	} = {},
 ): Ranked[] {
@@ -314,7 +316,11 @@ export function rankCandidates(
 		const net = options.network?.[m.acct];
 		const signals: Signals = {
 			fit: options.fit?.[m.acct] ?? null,
-			intent: options.intent ? intentMatch(options.intent, m.estimate) : null,
+			intent: options.intent
+				? m.estimate
+					? intentMatch(options.intent, m.estimate)
+					: hintMatch(options.intent, options.hints?.[m.acct] ?? {})
+				: null,
 			topic: topicScore(me, m),
 			taste: tasteOf(liked, passed, m),
 			followsYou: r.isFollowed ? 1 : 0,
@@ -347,16 +353,17 @@ export function rankCandidates(
 }
 
 // 順位どおりに size 枚（同じサーバーは maxPerHost まで）。圏外に人がいれば最後の 1 枚を圏外から入れて探索する
-// （毎回同じ上位だけ出すと、並びの外にいる人に一度も露出が回らない）
+// （毎回同じ上位だけ出すと、並びの外にいる人に一度も露出が回らない）。言葉で絞っているときは探索枚を出さない（精度優先）
 export function pickDeck<T>(
 	items: T[],
 	hostOf: (t: T) => string,
 	size: number,
 	maxPerHost: number,
 	rand: () => number = Math.random,
+	withExplore = true,
 ): T[] {
 	const picked = diversify(items, hostOf, size, maxPerHost);
-	if (picked.length < size) return picked;
+	if (!withExplore || picked.length < size) return picked;
 	const chosen = new Set(picked);
 	const rest = items.filter((it) => !chosen.has(it));
 	if (rest.length === 0) return picked;

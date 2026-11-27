@@ -19,6 +19,7 @@ export interface PersonState {
 	replyRatio?: number;
 	notesPerDay?: number;
 	nightRatio?: number;
+	roles?: string[]; // サーバーの公開ロール名（本人か管理者が付けた属性。池の人の手がかり）
 }
 
 const TOPIC_MIN = 0.5;
@@ -60,6 +61,7 @@ function stateOf(p: PersonState) {
 		selfDeclaredTopics: p.chips.map((c) => GENRE_LABELS[c]),
 		topics,
 		style: styleOf(p),
+		...(p.roles && p.roles.length > 0 ? { roles: p.roles.slice(0, 5) } : {}),
 	};
 }
 
@@ -170,8 +172,8 @@ export function parsePeopleIntent(
 	};
 }
 
-// 希望と 1 人の推定の一致 0..1。希望の無い軸は 0.5（中立）で差を付けない。推定の無い人は 0.5
-const WANT_MIN = 0.5;
+// 希望と 1 人の推定の一致 0..1。希望の無い軸は 0.5（中立）で差を付けない。推定の無い人は 0.5（池の人は people-lexicon.ts の hintMatch で）
+export const WANT_MIN = 0.5;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 export function intentMatch(
 	intent: PeopleIntent,
@@ -238,7 +240,7 @@ export function buildPeopleAffinityRequests(
 				...userState(turns),
 				people: batch.map(stateOf),
 				peopleNote:
-					"people は候補の一覧。topics は公開ノートから推定した話題と確率、style は投稿のしかた",
+					"people は候補の一覧。topics は公開ノートから推定した話題と確率、style は投稿のしかた、roles はサーバーで付いている公開ロール名。topics と style が無い人はプロフィールと固定ノートだけで判断する",
 			},
 			questions,
 		});

@@ -560,3 +560,50 @@ describe("rankCandidates: 本人のサーバーが知る人（非参加者）と
 		expect(ranked[2].signals.participant).toBe(0);
 	});
 });
+
+describe("rankCandidates: 推定の無い人（池）の希望との一致は、bio などの語の手がかりで決める", () => {
+	const me = member({ acct: "me@x", userId: "me", host: "x" });
+	const guest = (acct: string) =>
+		member({ acct, userId: acct, host: "z", estimate: null, joinedAt: 0 });
+	const intent = {
+		want: { writing: 0.9 },
+		style: "any" as const,
+		night: 0,
+		pace: "any" as const,
+		refused: false,
+	};
+	it("手がかりのある人 > 無い人。手がかりが無ければ 0.4", () => {
+		const a = guest("novel@z");
+		const b = guest("plain@z");
+		const ranked = rankCandidates(
+			me,
+			[b, a],
+			{},
+			{},
+			{
+				intent,
+				guests: new Set(["novel@z", "plain@z"]),
+				hints: { "novel@z": { writing: 1 } },
+				now: 0,
+			},
+		);
+		expect(ranked.map((r) => r.member.acct)).toEqual(["novel@z", "plain@z"]);
+		expect(ranked[0].signals.intent).toBeCloseTo(1);
+		expect(ranked[1].signals.intent).toBeCloseTo(0.4);
+	});
+});
+
+describe("pickDeck: 探索枚を出さない", () => {
+	it("explore を切ると順位どおりに揃えるだけ", () => {
+		const items = Array.from({ length: 12 }, (_, i) => ({ h: `h${i}`, i }));
+		const picked = pickDeck(
+			items,
+			(x) => x.h,
+			10,
+			4,
+			() => 0.99,
+			false,
+		);
+		expect(picked.map((x) => x.i)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+	});
+});
